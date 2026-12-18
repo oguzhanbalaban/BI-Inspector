@@ -1,0 +1,8 @@
+# Çalışma zamanı bağımlılıkları
+openpyxl>=3.1          # Excel dışa aktarma
+PySide6-Essentials>=6.9    # Qt 6 arayüzü (varsayılan)
+# tkinter Python ile birlikte gelir (ayrı kurulum gerekmez) ve PySide6
+# bulunamazsa uygulama kendiliğinden ona düşer: WebiRaporAnaliz.exe --klasik
+
+# Sadece exe üretmek için (geliştirme):
+#   pip install pyinstaller

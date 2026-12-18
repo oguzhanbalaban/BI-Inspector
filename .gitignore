@@ -1,0 +1,26 @@
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+
+# --- Derleme çıktıları (her build.ps1 ile yeniden üretilir) ---
+build/
+dist/
+*.spec
+tools/cms-downloader/build/
+tools/universe-reader/build/
+
+# --- Dışa aktarma çıktıları ---
+*.xlsx
+*.csv
+
+# --- SAP SDK izleme logları ---
+*.glf
+
+# --- SAP'ye ait lisanslı yazılım: depoya konmaz (bkz. tools/slsdk/README.md) ---
+tools/slsdk/_cab/
+tools/slsdk/lib/
+tools/slsdk/doc/
+
+# --- Aktarım aracının işaret dosyası ---
+.acik-aktarim
