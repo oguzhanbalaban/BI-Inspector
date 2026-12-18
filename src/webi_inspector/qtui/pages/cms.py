@@ -22,12 +22,14 @@ DÜZEN
 from __future__ import annotations
 
 import os
+import time
+from dataclasses import replace
 from typing import Callable
 
-from PySide6.QtCore import QThread, Qt, Signal
+from PySide6.QtCore import QDateTime, QThread, Qt, Signal
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QFileDialog, QLineEdit, QMessageBox,
-    QProgressBar, QSizePolicy, QSpinBox, QStackedWidget,
+    QButtonGroup, QCheckBox, QComboBox, QDateTimeEdit, QFileDialog, QLineEdit,
+    QMessageBox, QProgressBar, QSizePolicy, QSpinBox, QStackedWidget,
     QTreeWidgetItem, QWidget,
 )
 
@@ -139,6 +141,10 @@ class JobWorker(QThread):
         outdir = s["outdir"]
         plan_only = bool(s.get("plan_only"))
 
+        # Eşik için "koşunun başlangıcı" ağaç okunmadan ÖNCE alınır: tarama
+        # sürerken değişen nesne bir sonraki koşunun aralığında kalmalı.
+        baslangic_ms = int(time.time() * 1000)
+        hedef_cms = s["target"][0] if s.get("to_target") else ""
         self._log(t("cms.goc_reading_tree"))
         tree = mig.read_tree(host, user, pwd, auth, log=self._log,
                              cancel=self.cancelled)
@@ -148,14 +154,38 @@ class JobWorker(QThread):
             return r
         self._log("--- " + tree.message)
 
+        # 2. adımdaki liste yalnız WebI'li klasörleri gösterir; seçilen
+        # klasörün listede görünmeyen alt klasörleri de kapsama alınır.
+        secili, _eklenen = mig.kapsam_genislet(
+            [f.path for f in (s.get("folders") or [])],
+            s.get("listed") or [], tree.folders, self._log)
+
+        # "YALNIZ DEĞİŞENLER" kipi: plan, eşikten sonra değişenlerle kurulur.
+        # Kip kapalıysa `secim` ağacın kendisidir (aktif=False).
+        secim = mig.fark_uygula(tree, s.get("since_ms"), self._log)
+        if not secim.ok:
+            r = mig.MigResult(outdir=outdir)
+            r.message = secim.message
+            return r
+        if secim.bos:
+            mig.fark_bos_kosu(outdir, host, hedef_cms, baslangic_ms,
+                              kaydet=not plan_only)
+            r = mig.MigResult(outdir=outdir)
+            r.ok = True
+            r.message = t("cms.delta_none")
+            return r
+
         chunk = s.get("chunk") or 10 ** 9           # 0 = bölme
         packages = mig.plan_packages(
-            tree.folders, skeleton=s["skeleton"], max_per_package=chunk,
+            secim.folders, skeleton=s["skeleton"], max_per_package=chunk,
             include_schedules=s["schedules"], skip_system=not s["system"],
-            orphans=tree.orphans,
+            orphans=secim.orphans,
             family_only=s.get("family_only", True),
             folders_only=s.get("folders_only", False),
-            only_paths=[f.path for f in (s.get("folders") or [])] or None)
+            only_paths=secili or None,
+            skeleton_ids=secim.iskelet_idleri,
+            app_ids=secim.evren_idleri)
+        mig.fark_plani_isle(secim, packages, self._log, s.get("options"))
         # "Yalniz klasorler ve yetkiler" kipinde nesne duzeyi yetkiler
         # kapaliysa kip adinin YARISI gerceklesmiyor. Sessiz kalma.
         # (17.12.2026 ekran goruntusu: kullanici butun kutulari kapatmisti,
@@ -165,16 +195,27 @@ class JobWorker(QThread):
             if _o is not None and not _o.security:
                 self._log("!!! " + t("cms.folders_only_nosec"))
         content = [p for p in packages if p.kind in mig.ICERIK_TURLERI]
-        if not content and not plan_only:
+        # Değişenler kipinde yalnız KLASÖR değişmiş olabilir (yetki, ad):
+        # iskelet paketi tek başına geçerli bir iştir. Değişenlerin hepsi
+        # seçilen kapsamın dışındaysa bu hata değil, bilgidir.
+        durum = mig.fark_plan_durumu(packages, secim)
+        if durum != "var" and not plan_only:
             r = mig.MigResult(outdir=outdir)
-            r.message = t("cms.goc_nothing")
+            r.ok = durum == "kapsam_disi"
+            r.message = t({"kapsam_disi": "cms.delta_out_of_scope"}.get(
+                durum, "cms.goc_nothing"))
+            # Taşınacak iş yok ama koşu başarılı: kayıt ilerler (yoksa aynı
+            # kapsam dışı değişiklikler her koşuda yeniden listelenir).
+            mig.fark_bos_kosu(outdir, host, hedef_cms, baslangic_ms,
+                              kaydet=r.ok)
             return r
         self._log(t("cms.goc_planned") % (len(packages),
                                           sum(p.expected for p in content)))
         for p in packages:
             self._log(f"   {p.filename}   {p.label}")
 
-        approved = self._ask_plan(packages, tree)
+        approved = self._ask_plan(packages, replace(
+            tree, folders=secim.folders, orphans=secim.orphans))
         if approved is None:
             r = mig.MigResult(outdir=outdir)
             r.ok = True
@@ -190,6 +231,13 @@ class JobWorker(QThread):
             r.message = t("cms.need_target")
             return r
 
+        # Fark koşusu KENDİ klasörüne yazar: asıl göçün durum kaydı ve
+        # `NN.result` dosyalarıyla karışırsa işler "daha önce taşındı" diye
+        # atlanır. Kip kapalıysa klasör değişmez.
+        kayit_kok = outdir
+        outdir = mig.fark_kayit_klasoru(kayit_kok, secim, baslangic_ms,
+                                        self._log)
+
         if s["to_target"]:
             # DOĞRUDAN HEDEFE: yerele LCMBIAR inmez, disk şişmez.
             res = mig.run_direct(
@@ -203,6 +251,10 @@ class JobWorker(QThread):
                                  resume=True, options=s.get("options"),
                                  progress=self._prog,
                                  log=self._log, cancel=self.cancelled)
+        mig.fark_kapanisi(
+            kayit_kok, host, hedef_cms, baslangic_ms, res, secim,
+            eksiltildi=mig.plandan_cikarildi(packages, approved),
+            log=self._log)
         if res.report_path:
             self._log(t("cms.goc_report") % res.report_path)
         return res
@@ -482,6 +534,24 @@ class CmsPage(W.Page):
         lay.addWidget(W.label(t("cms.family_only_hint"), "faint", wrap=True))
         lay.addWidget(yalniz)
         lay.addWidget(W.label(t("cms.folders_only_hint"), "faint", wrap=True))
+        # YALNIZ DEĞİŞENLER: tam göçten sonra, geçişe kadar kaynakta değişen
+        # nesneleri hedefe yetiştirmek için. Tarih kaynak sistemdeki "son
+        # değişim" ile karşılaştırılır.
+        fark = QCheckBox(t("cms.delta"))
+        fark_tarih = QDateTimeEdit()
+        fark_tarih.setDisplayFormat("dd.MM.yyyy HH:mm")
+        fark_tarih.setCalendarPopup(True)
+        fark_tarih.setMaximumWidth(T.px(190))
+        fark_tarih.setDateTime(QDateTime.currentDateTime().addDays(-1))
+        fark_tarih.setEnabled(False)
+        fark.toggled.connect(fark_tarih.setEnabled)
+        fark.toggled.connect(lambda acik: acik and self._fark_onerisini_yaz())
+        frow = W.hbox(gap=T.SP.sm)
+        frow.addWidget(fark)
+        frow.addWidget(fark_tarih)
+        frow.addStretch(1)
+        lay.addLayout(frow)
+        lay.addWidget(W.label(t("cms.delta_hint"), "faint", wrap=True))
         # "Yalniz klasorler" acikken iskelet/zamanlama kutularinin anlami yok:
         # o kipte zaten hic icerik gitmiyor. Kullaniciyi celiskili bir secimle
         # bas basa birakma.
@@ -506,7 +576,8 @@ class CmsPage(W.Page):
         if not hasattr(self, "_goc_widgets"):
             self._goc_widgets = []
             self._goc_opt_boxes = []
-        self._goc_widgets.append((skeleton, family, yalniz, schedules, system, chunk))
+        self._goc_widgets.append((skeleton, family, yalniz, schedules, system,
+                                  chunk, fark, fark_tarih))
         self._goc_opt_boxes.append(opts)
         if len(self._goc_widgets) == 2:
             a, b = self._goc_widgets
@@ -514,6 +585,9 @@ class CmsPage(W.Page):
                 if isinstance(wa, QCheckBox):
                     wa.toggled.connect(wb.setChecked)
                     wb.toggled.connect(wa.setChecked)
+                elif isinstance(wa, QDateTimeEdit):
+                    wa.dateTimeChanged.connect(wb.setDateTime)
+                    wb.dateTimeChanged.connect(wa.setDateTime)
                 else:
                     wa.valueChanged.connect(wb.setValue)
                     wb.valueChanged.connect(wa.setValue)
@@ -679,7 +753,8 @@ class CmsPage(W.Page):
                                     t("cms.goc_need_target"))
             return None
         top = self.top_limit.currentText()
-        skeleton, family, yalniz, schedules, system, chunk = self._goc_widgets[0]
+        (skeleton, family, yalniz, schedules, system, chunk,
+         fark, fark_tarih) = self._goc_widgets[0]
         # Göç yöntemleri kendi kutusunu, LCM indirme kendi kutusunu kullanır.
         secenek = (self._goc_opt_boxes[0].values() if mode in ("goc", "gocd")
                    else self.lcm_opts.values())
@@ -695,6 +770,13 @@ class CmsPage(W.Page):
             "skeleton": skeleton.isChecked(),
             "family_only": family.isChecked(),
             "folders_only": yalniz.isChecked(),
+            # Yalnız göç yöntemlerinde anlamlı; kapalıysa None = tam göç.
+            "since_ms": (fark_tarih.dateTime().toMSecsSinceEpoch()
+                         if fark.isChecked() and mode in ("goc", "gocd")
+                         else None),
+            # 2. adımda LİSTELENEN klasör yolları (yalnız WebI'li olanlar):
+            # seçimin listede görünmeyen alt klasörlere genişletilmesi için.
+            "listed": [f.path for f in self._folders],
             "schedules": schedules.isChecked(),
             "system": system.isChecked(), "chunk": chunk.value(),
             "to_target": to_target, "overwrite": self.overwrite.isChecked(),
@@ -707,6 +789,54 @@ class CmsPage(W.Page):
             "total_reports": sum(f.count for f in self._folders
                                  if getattr(f, "depth", 0) == 0),
         }
+
+    def _fark_onerisini_yaz(self) -> None:
+        """Önceki başarılı fark koşusu varsa tarihi ondan önerir.
+
+        Öneri = o koşunun başlangıcı − 1 saat (saat farkına karşı pay). Kayıt
+        yoksa ya da başka bir kaynak/hedefe aitse alan olduğu gibi kalır.
+        """
+        from ...parser import cms_migrate as mig
+        outdir = self.outdir.text().strip()
+        if not outdir:
+            return
+        hedef = (self.t_host.text().strip()
+                 if self.method() == "gocd" else "")
+        oneri = mig.fark_onerisi(outdir, self.host.text().strip(), hedef)
+        mesaj = "cms.delta_suggested"
+        if oneri is None:
+            # İLK fark koşusu: tam göçün kayıtlarındaki en eski iş kaydından.
+            oneri = mig.fark_ilk_onerisi(outdir)
+            mesaj = "cms.delta_suggested_first"
+        if oneri is None:
+            return
+        an = QDateTime.fromMSecsSinceEpoch(int(oneri))
+        alan = self._goc_widgets[0][7]
+        # İki yöntemin kutuları aynalı: işaret ikisinde de tetiklenir. Tarih
+        # zaten yazılmışsa ikinci kez yazma ve kayda ikinci satır düşürme.
+        if alan.dateTime() == an:
+            return
+        alan.setDateTime(an)
+        self.log.write(t(mesaj) % mig.tarih_yaz(oneri))
+
+    def _fark_tarih_onayi(self, s: dict) -> bool:
+        """İLK fark koşusunda tarihi kullanıcıya onaylatır. Devam = True.
+
+        Önceki başarılı fark koşusunun kaydı yoksa tarih ya kullanıcının
+        yazdığı ya da tam göç kayıtlarından ÖNERİLEN değerdir; yanlışsa
+        aradaki değişiklikler sessizce kaçar ve kayıt ilerlediği için bir
+        daha hiç aranmaz. Bu yüzden ilk koşuda tarih açıkça gösterilip
+        sorulur. Kip kapalıyken ve sonraki koşularda sorulmaz.
+        """
+        if s.get("since_ms") is None:
+            return True
+        from ...parser import cms_migrate as mig
+        hedef = s["target"][0] if s.get("to_target") else ""
+        if mig.fark_onerisi(s["outdir"], s["creds"][0], hedef) is not None:
+            return True
+        from ..dialogs import base as dlg
+        return dlg.ask(self, t("cms.delta_first_confirm")
+                       % mig.tarih_yaz(s["since_ms"]))
 
     def _ayni_sistem_onayi(self, s: dict) -> bool:
         """Kaynak = hedef ise kullanıcıya sorar. Devam edilecekse True.
@@ -732,7 +862,8 @@ class CmsPage(W.Page):
         if self.running:
             return
         s = self._settings()
-        if s is None or not self._ayni_sistem_onayi(s):
+        if s is None or not self._ayni_sistem_onayi(s) \
+                or not self._fark_tarih_onayi(s):
             return
         mode = self.method()
         scope = (f"{len(s['folders'])} {t('cms.scope_folders')}"
@@ -755,7 +886,8 @@ class CmsPage(W.Page):
         if self.running:
             return
         s = self._settings(plan_only=True)
-        if s is None or not self._ayni_sistem_onayi(s):
+        if s is None or not self._ayni_sistem_onayi(s) \
+                or not self._fark_tarih_onayi(s):
             return
         self.show_step(3)
         self.log.write(t("cms.plan_only") + " — " + s["creds"][0])

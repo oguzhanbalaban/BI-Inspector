@@ -915,6 +915,65 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "No report, universe or connection is sent — only folders, "
               "their rights, and the users/groups named in those rights. "
               "Send content in a second run afterwards."},
+    "cms.delta": {
+        "tr": "Yalnız şu tarihten sonra değişenleri taşı:",
+        "en": "Move only what changed since:"},
+    "cms.delta_hint": {
+        "tr": "Tam göçten sonra, canlıya geçişe kadar kaynakta değişenleri "
+              "hedefe yetiştirmek için. Kaynakta bu tarihten sonra oluşturulan "
+              "ya da değişen raporlar, zamanlamalar, klasörler (içerik, ad, "
+              "yer, yetki) ve universe'ler bulunur; taşınmadan önce adlarıyla "
+              "görürsünüz. Değişen BAĞLANTILAR taşınmaz, yalnız bildirilir. "
+              "Hedefte bağlantıları değiştirdiyseniz aşağıdaki «Bağımlılıklar» "
+              "kutusunu kapatın; yoksa taşınan her raporla birlikte bağlantısı "
+              "da üzerine yazılır. Kaynakta SİLİNEN nesne hedeften silinmez. "
+              "Kayıtlar, kayıt klasörünün altında ayrı bir «fark-…» klasörüne "
+              "yazılır; koşu eksiksiz biterse bir sonraki koşunun tarihi "
+              "kendiliğinden önerilir.",
+        "en": "For keeping the target current after the full migration, until "
+              "go-live. Finds reports, schedules, folders (content, name, "
+              "location, rights) and universes created or changed on the "
+              "source since this date; they are listed by name before "
+              "anything moves. Changed CONNECTIONS are reported, not moved. "
+              "If you changed connections on the target, clear «Dependencies» "
+              "below; otherwise each moved report overwrites its connection "
+              "too. Objects DELETED on the source are not deleted on the "
+              "target. Records go to a separate «fark-…» folder under the "
+              "record folder; after a complete run the next date is suggested "
+              "automatically."},
+    "cms.delta_none": {
+        "tr": "Bu tarihten sonra değişen nesne yok; taşınacak bir şey kalmadı.",
+        "en": "Nothing changed since this date; there is nothing to move."},
+    "cms.delta_out_of_scope": {
+        "tr": "Değişen nesneler var ama hiçbiri seçtiğiniz kapsamda değil; "
+              "taşınacak bir şey yok.",
+        "en": "Objects changed, but none of them is in the selected scope; "
+              "there is nothing to move."},
+    "cms.delta_suggested_first": {
+        "tr": "İlk fark koşusu: tarih bu kayıt klasöründeki en eski iş "
+              "kaydından önerildi: %s (o kayıttan bir saat geri). Tam göç "
+              "bundan önce başladıysa tarihi geri alın.",
+        "en": "First delta run: date suggested from the oldest job record in "
+              "this record folder: %s (one hour before it). If the full "
+              "migration started earlier, move the date back."},
+    "cms.delta_first_confirm": {
+        "tr": "Bu, ilk «yalnız değişenler» koşusu (bu kayıt klasöründe önceki "
+              "bir koşunun kaydı yok).\n\nKaynakta şu tarihten sonra "
+              "değişenler aranacak:\n\n    %s\n\nBu tarih, tam göçün "
+              "BAŞLADIĞI an ya da öncesi mi? Daha geç bir tarih yazılırsa "
+              "aradaki değişiklikler taşınmaz ve sonraki koşularda da "
+              "aranmaz.",
+        "en": "This is the first «changed only» run (no earlier run is "
+              "recorded in this record folder).\n\nThe source will be "
+              "searched for changes since:\n\n    %s\n\nIs this the moment "
+              "the full migration STARTED, or earlier? With a later date, "
+              "changes in between are not moved and later runs will not "
+              "look for them either."},
+    "cms.delta_suggested": {
+        "tr": "Tarih önceki başarılı koşudan önerildi: %s (o koşunun "
+              "başlangıcından bir saat geri).",
+        "en": "Date suggested from the last successful run: %s (one hour "
+              "before that run started)."},
     "cms.family_only": {
         "tr": "İskelete yalnız seçtiğim klasör ailesini koy",
         "en": "Put only my selected folder family in the skeleton"},

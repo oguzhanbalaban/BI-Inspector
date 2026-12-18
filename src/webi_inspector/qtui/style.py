@@ -217,7 +217,8 @@ QPushButton[kind="icon"]:checked {{ background: {p.accent_tint};
                                     border-color: {p.accent_line}; }}
 
 /* ================================================ giriş denetimleri ===== */
-QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox {{
+QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox,
+QDateTimeEdit {{
     background: {p.surface};
     color: {p.ink};
     border: {hair}px solid {p.line_strong};
@@ -229,13 +230,13 @@ QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox {{
 }}
 QPlainTextEdit, QTextEdit {{ padding: {sx(S.sm)}px; }}
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus,
-QSpinBox:focus, QDoubleSpinBox:focus {{
+QSpinBox:focus, QDoubleSpinBox:focus, QDateTimeEdit:focus {{
     border: {sx(2)}px solid {p.accent};
     padding: 0 {sx(S.sm) - 1}px;
 }}
 QPlainTextEdit:focus, QTextEdit:focus {{ padding: {sx(S.sm) - 1}px; }}
 QLineEdit:disabled, QPlainTextEdit:disabled, QTextEdit:disabled,
-QSpinBox:disabled {{
+QSpinBox:disabled, QDateTimeEdit:disabled {{
     background: {p.surface_alt}; color: {p.ink_3}; border-color: {p.line};
 }}
 QLineEdit:read-only {{ background: {p.surface_alt}; color: {p.ink_2}; }}
@@ -259,6 +260,14 @@ QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
 }}
 QSpinBox::up-button:hover, QSpinBox::down-button:hover {{
     background: {p.surface_hi};
+}}
+
+/* Takvimli tarih alanı: açılır liste gibi tek ok. */
+QDateTimeEdit::drop-down {{
+    border: 0; width: {sx(22)}px; subcontrol-position: center right;
+}}
+QDateTimeEdit::down-arrow {{
+    image: url(wi:caret-down); width: {sx(10)}px; height: {sx(10)}px;
 }}
 
 /* -------------------------------------------------------- açılır liste -- */

@@ -436,6 +436,25 @@ def cmd_ara(a) -> int:
     return 0 if sonuc.hits else 0
 
 
+def _haric_yollar(a, agac) -> list:
+    """`--haric` ve `--kisiselsiz` bayraklarindan dislanacak klasor yollari.
+
+    getattr: bu isleyici programla da cagriliyor (testler, arayuz); yeni
+    bayraklar eski cagrilari kirmasin.
+    """
+    haric = [x.strip() for x in (getattr(a, "haric", "") or "").split(",")
+             if x.strip()]
+    if getattr(a, "kisiselsiz", False):
+        # Kisisel klasorler icerik kuralina takilip plana giriyor (icinde
+        # gercek Webi var). ~WebIntelligence bunlarin en siki ornegi: WebI'nin
+        # kendi kendine sakladigi taslak/kurtarma kopyalari.
+        haric += [f.path for f in agac.folders
+                  if f.path.startswith("User Folders/")
+                  or f.folder_kind == "FavoritesFolder"
+                  or f.path.split("/")[-1] == "~WebIntelligence"]
+    return haric
+
+
 def cmd_cms_goc(a) -> int:
     """CMS'ten klasör başına LCMBIAR üretir (ortam → ortam göçü).
 
@@ -455,7 +474,18 @@ def cmd_cms_goc(a) -> int:
     def log(m):
         print(m, flush=True)
 
+    # "DEGISENLERI TASI" kipi: esik agac okunmadan ONCE cozulur ki gecersiz
+    # tarih dakikalar suren taramadan sonra degil, hemen soylensin.
+    hedef_cms = getattr(a, "hedef_cms", "") or ""
+    try:
+        esik_ms = mig.fark_esigi(getattr(a, "degisenler", ""), a.cikti,
+                                 a.cms, hedef_cms)
+    except ValueError as e:
+        print("HATA: --degisenler tarihi cozulemedi. %s" % e, file=sys.stderr)
+        return HATA
+
     t0 = time.time()
+    baslangic_ms = int(t0 * 1000)
     log("Klasor agaci okunuyor...")
     agac = mig.read_tree(a.cms, a.kullanici, parola, a.kimlik, log=log)
     if not agac.ok:
@@ -463,31 +493,40 @@ def cmd_cms_goc(a) -> int:
         return HATA
     log("--- " + agac.message)
 
-    # getattr: bu işleyici programla da çağrılıyor (testler, arayüz); yeni
-    # bayraklar eski çağrıları kırmasın.
-    haric = [x.strip() for x in (getattr(a, "haric", "") or "").split(",")
-             if x.strip()]
-    if getattr(a, "kisiselsiz", False):
-        # Kisisel klasorler icerik kuralina takilip plana giriyor (icinde
-        # gercek Webi var). ~WebIntelligence bunlarin en siki ornegi: WebI'nin
-        # kendi kendine sakladigi taslak/kurtarma kopyalari.
-        haric += [f.path for f in agac.folders
-                  if f.path.startswith("User Folders/")
-                  or f.folder_kind == "FavoritesFolder"
-                  or f.path.split("/")[-1] == "~WebIntelligence"]
+    secim = mig.fark_uygula(agac, esik_ms, log)
+    if not secim.ok:
+        print("HATA: %s" % secim.message, file=sys.stderr)
+        return HATA
+    if secim.bos:
+        mig.fark_bos_kosu(a.cikti, a.cms, hedef_cms, baslangic_ms,
+                          kaydet=not a.yalniz_plan)
+        return 0
+
+    haric = _haric_yollar(a, agac)
     paketler = mig.plan_packages(
-        agac.folders, skeleton=not a.iskeletsiz,
+        secim.folders, skeleton=not a.iskeletsiz,
         max_per_package=(a.parca or 10 ** 9),
         include_schedules=not a.zamanlamasiz,
         root=a.kok, skip_system=not a.sistemi_de_al,
         family_only=not getattr(a, "tum_agac", False),
         folders_only=getattr(a, "yalniz_klasorler", False),
-        orphans=agac.orphans, exclude_paths=haric or None)
+        orphans=secim.orphans, exclude_paths=haric or None,
+        skeleton_ids=secim.iskelet_idleri, app_ids=secim.evren_idleri)
+    mig.fark_plani_isle(secim, paketler, log, _icerik_coz(a))
     if haric:
         log("(%d klasor haric tutuldu)" % len(set(haric)))
     # "koksuz" da gercek bir pakettir: tum icerik orada olabilir.
     icerik = [p for p in paketler if p.kind in mig.ICERIK_TURLERI]
-    if not icerik:
+    durum = mig.fark_plan_durumu(paketler, secim)
+    if durum == "kapsam_disi":
+        # Tasinacak is yok ama kosu basarili: kayit ilerler, yoksa ayni
+        # kapsam disi degisiklikler her kosuda yeniden listelenir.
+        log("Degisenlerin hicbiri secilen kapsamda degil; tasinacak bir sey "
+            "yok.")
+        mig.fark_bos_kosu(a.cikti, a.cms, hedef_cms, baslangic_ms,
+                          kaydet=not a.yalniz_plan)
+        return 0
+    if durum == "yok":
         print("HATA: paketlenecek icerik bulunamadi.", file=sys.stderr)
         return HATA
     # "atlanan" ve "koksuz_bilgi" dosya uretmeyen bilgi satirlaridir; dosya
@@ -512,6 +551,8 @@ def cmd_cms_goc(a) -> int:
         log("(--yalniz-plan verildi: export yapilmadi)")
         return 0
 
+    kayit_klasoru = mig.fark_kayit_klasoru(a.cikti, secim, baslangic_ms, log)
+
     if getattr(a, "hedef_cms", ""):
         if not getattr(a, "hedef_kullanici", ""):
             print("HATA: --hedef-cms ile --hedef-kullanici de gerekir.",
@@ -527,7 +568,7 @@ def cmd_cms_goc(a) -> int:
             (a.cms, a.kullanici, parola, a.kimlik),
             (a.hedef_cms, a.hedef_kullanici, hp,
              getattr(a, "hedef_kimlik", "secEnterprise")),
-            a.cikti, paketler,
+            kayit_klasoru, paketler,
             overwrite=not getattr(a, "ustune_yazma", False),
             allow_same=getattr(a, "ayni_sisteme_izin", False),
             partial_ok=not getattr(a, "kismi_dur", False),
@@ -535,9 +576,11 @@ def cmd_cms_goc(a) -> int:
             folder_paths={f.folder_id: f.path for f in agac.folders},
             resume=True, log=log)
     else:
-        res = mig.run_export(a.cms, a.kullanici, parola, a.kimlik, a.cikti,
-                             paketler, resume=True, options=_icerik_coz(a),
-                             log=log)
+        res = mig.run_export(a.cms, a.kullanici, parola, a.kimlik,
+                             kayit_klasoru, paketler, resume=True,
+                             options=_icerik_coz(a), log=log)
+    mig.fark_kapanisi(a.cikti, a.cms, hedef_cms, baslangic_ms, res, secim,
+                      log=log)
     log("--- " + res.message + "  (%.0f sn)" % (time.time() - t0))
     if res.report_path:
         log("Rapor: " + res.report_path)
@@ -781,6 +824,14 @@ def build_parser() -> argparse.ArgumentParser:
     a13.add_argument("--kisiselsiz", action="store_true", dest="kisiselsiz",
                      help="kisisel klasorleri (User Folders/... ve "
                           "~WebIntelligence) icinde rapor olsa bile atla")
+    a13.add_argument("--degisenler", default="", metavar="TARIH",
+                     dest="degisenler",
+                     help="YALNIZ bu tarihten sonra kaynakta degisen/yeni "
+                          "nesneleri tasi. Ornek: '17.12.2026 16:00' ya da "
+                          "'2026-12-17 16:00'. 'son' yazilirsa onceki basarili "
+                          "fark kosusunun baslangicindan 1 saat geriden baslar. "
+                          "Kayitlar --cikti altinda ayri 'fark-...' klasorune "
+                          "yazilir")
     # --- yerele indirmeden dogrudan hedefe (action=promote) ---------------
     a13.add_argument("--hedef-cms", default="", metavar="SUNUCU:6400",
                      dest="hedef_cms",

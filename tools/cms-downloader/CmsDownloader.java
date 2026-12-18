@@ -36,6 +36,8 @@
  *     TKIND <id> <kind> <adet>      (mode=tree)
  *     TOID <id> <objId,objId,...>   (mode=tree; klasorun DOGRUDAN nesneleri)
  *     TINST <id> <instId,...>       (mode=tree; o klasordeki zamanlanmis ornekler)
+ *     TTS <id> <epochMs> <tur> <ad> (mode=tree; nesnenin SON DEGISIM zamani)
+ *     TAPP <id> <epochMs> <tur> <ad> (mode=tree; universe/baglanti - CI_APPOBJECTS)
  *     TOTAL <adet>
  *     PROGRESS <biten> <toplam> <ad>
  *     DEBUG <ayrıntı>               (tanılama)
@@ -404,7 +406,8 @@ public class CmsDownloader {
         int scanned = 0;
         while (true) {
             IInfoObjects objs = store.query(
-                "SELECT TOP " + PAGE + " SI_ID, SI_PARENT_ID, SI_KIND"
+                "SELECT TOP " + PAGE + " SI_ID, SI_PARENT_ID, SI_KIND,"
+                + " SI_UPDATE_TS, SI_NAME"
                 + " FROM CI_INFOOBJECTS WHERE SI_INSTANCE=0 AND SI_ID>" + last
                 + " ORDER BY SI_ID ASC");
             if (objs == null || objs.isEmpty()) break;
@@ -429,6 +432,9 @@ public class CmsDownloader {
                 } catch (Exception e) {
                     continue;
                 }
+                // Klasorler DAHIL her nesnenin son degisim zamani: "yalniz
+                // degisenleri tasi" kipi bununla karar verir.
+                emitTs(io, id, kind);
                 if ("Folder".equals(kind)) continue;
                 directObjs.merge(parent, 1, Integer::sum);
                 kinds.computeIfAbsent(parent, k -> new TreeMap<String, Integer>())
@@ -450,7 +456,8 @@ public class CmsDownloader {
             IInfoObjects objs;
             try {
                 objs = store.query(
-                    "SELECT TOP " + PAGE + " SI_ID, SI_PARENT_ID FROM CI_INFOOBJECTS"
+                    "SELECT TOP " + PAGE + " SI_ID, SI_PARENT_ID, SI_KIND,"
+                    + " SI_UPDATE_TS, SI_NAME FROM CI_INFOOBJECTS"
                     + " WHERE SI_INSTANCE=1 AND SI_RECURRING=1 AND SI_ID>" + last
                     + " ORDER BY SI_ID ASC");
             } catch (SDKException e) {
@@ -466,6 +473,9 @@ public class CmsDownloader {
                     last = Math.max(last, id);
                     instParent.put(id, io.getParentID());
                     recur++;
+                    String ik = null;
+                    try { ik = io.getKind(); } catch (Exception ignore) { }
+                    emitTs(io, id, ik);
                 } catch (Exception e) {
                     // tek nesne okunamadi: digerleri etkilenmesin
                 }
@@ -475,6 +485,7 @@ public class CmsDownloader {
         }
         out.println("INFO " + scanned + " nesne, " + recur
                     + " yinelenen zamanlama tarandi.");
+        emitAppObjects(store);
 
         // Alt klasör sayısı: en alt (leaf) klasör tespiti bununla yapılır.
         Map<Integer, Integer> childFolders = new HashMap<>();
@@ -532,6 +543,81 @@ public class CmsDownloader {
                             + "\t" + (k == null ? "?" : k));
             }
         }
+    }
+
+    /**
+     * Universe ve baglantilarin son degisim zamani: TAPP satirlari.
+     *
+     * Bunlar CI_APPOBJECTS'te durur; yukaridaki CI_INFOOBJECTS taramasi
+     * onlari HIC gormez. Tam gocte raporlarin bagimliligi olarak gelirler;
+     * "yalniz degisenleri tasi" kipinde ise kendi damgalariyla
+     * degerlendirilmeleri gerekir (raporu degismeyen universe degismis
+     * olabilir).
+     *
+     * Olculdu (laboratuvar, 18.12.2026): sorguda SI_KIND='DSL.Universe' eslesen
+     * UNX icin getKind() "DSL.MetaDataFile" dondurur; ikisi de listede.
+     * Okunamazsa goc DURMAZ - yalniz bilgi satiri yazilir.
+     */
+    private static void emitAppObjects(IInfoStore store) {
+        int last = 0;
+        int n = 0;
+        try {
+            while (true) {
+                IInfoObjects objs = store.query(
+                    "SELECT TOP " + PAGE + " SI_ID, SI_KIND, SI_UPDATE_TS, SI_NAME"
+                    + " FROM CI_APPOBJECTS WHERE SI_KIND IN ('Universe',"
+                    + "'DSL.Universe','DSL.MetaDataFile','CCIS.DataConnection',"
+                    + "'CommonConnection') AND SI_ID>" + last
+                    + " ORDER BY SI_ID ASC");
+                if (objs == null || objs.isEmpty()) break;
+                int page = 0;
+                for (Object o : objs) {
+                    IInfoObject io = (IInfoObject) o;
+                    page++;
+                    try {
+                        int id = io.getID();
+                        last = Math.max(last, id);
+                        emitLine("TAPP", io, id, io.getKind());
+                        n++;
+                    } catch (Exception e) {
+                        // tek nesne okunamadi: digerleri etkilenmesin
+                    }
+                }
+                if (page < PAGE) break;
+            }
+            out.println("INFO " + n + " universe/baglanti tarandi.");
+        } catch (SDKException e) {
+            out.println("INFO Universe/baglanti tarihleri okunamadi: "
+                        + oneLine(e.getMessage()));
+        }
+    }
+
+    /**
+     * Nesnenin SON DEGISIM zamanini yazar: TTS &lt;id&gt; &lt;epochMs&gt; &lt;tur&gt; &lt;ad&gt;.
+     *
+     * Olculdu (laboratuvar, 18.12.2026): SI_UPDATE_TS java.util.Date olarak
+     * gelir; yetki ekleme, tasima, yeniden adlandirma ve icerik degisikligi
+     * onu ilerletir. Okunamazsa 0 yazilir - Python tarafi 0'i "bilinmiyor"
+     * sayar ve nesneyi emniyet icin gonderir.
+     */
+    private static void emitTs(IInfoObject io, int id, String kind) {
+        emitLine("TTS", io, id, kind);
+    }
+
+    private static void emitLine(String tag, IInfoObject io, int id, String kind) {
+        long ms = 0L;
+        try {
+            Object v = io.properties().getProperty("SI_UPDATE_TS");
+            Object val = (v instanceof com.crystaldecisions.sdk.properties.IProperty)
+                    ? ((com.crystaldecisions.sdk.properties.IProperty) v).getValue() : v;
+            if (val instanceof java.util.Date) ms = ((java.util.Date) val).getTime();
+        } catch (Exception e) {
+            // damga okunamadi: 0 kalir
+        }
+        String name = "";
+        try { name = nz(io.getTitle()); } catch (Exception e) { name = ""; }
+        out.println(tag + "\t" + id + "\t" + ms + "\t" + (kind == null ? "?" : kind)
+                    + "\t" + oneLine(name).replace('\t', ' '));
     }
 
     // ---- mode=list: klasörleri (roll-up sayımla) listele -----------------

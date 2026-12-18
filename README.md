@@ -418,6 +418,35 @@ kısmen yazılmış olur — ikisi de bilinçli bir değiş tokuştur.
 > ⚠ `lcm_cli.bat` bir **sunucu** bileşenidir, Client Tools ile gelmez.
 > Bu yüzden göç **kaynak BO sunucusunun üzerinde** çalıştırılır.
 
+### Tam göçten sonra: yalnız değişenleri taşı
+
+Tam göç bittikten sonra, canlıya geçişe kadar kaynakta çalışma sürer. İki
+göç yönteminde de *«Yalnız şu tarihten sonra değişenleri taşı»* kutusu,
+kaynakta o tarihten sonra **oluşturulan ya da değişen** raporları,
+zamanlamaları, klasörleri (içerik, ad, yer, yetki) ve universe'leri bulur;
+taşımadan önce adlarıyla gösterir ve yalnız onları gönderir.
+
+- İlk koşuda tarihe tam göçün başladığı anı yazın. Sonraki koşularda tarih
+  kendiliğinden önerilir (bir önceki başarılı koşunun başlangıcından bir
+  saat geri).
+- Kayıtlar, kayıt klasörünün altında ayrı bir `fark-…` klasörüne yazılır;
+  tam göçün kayıtlarına dokunulmaz. `FARK-DEGISENLER.md` değişenlerin tam
+  listesidir.
+- Değişen **bağlantılar taşınmaz**, yalnız bildirilir. Hedefte bağlantıları
+  değiştirdiyseniz «Bağımlılıklar» kutusunu kapatın; açıkken taşınan her
+  rapor bağlantısını da hedefte üzerine yazar.
+- Kaynakta **silinen** nesne hedeften silinmez; kaynağın Geri Dönüşüm
+  Kutusu'ndakiler «kaynakta silinen» diye listelenir, hedefte elle silinir.
+
+```bat
+BI-Inspector.exe cms-goc --cms KAYNAK:6400 --kullanici Administrator ^
+    --cikti D:\goc-kaydi --hedef-cms HEDEF:6400 --hedef-kullanici Administrator ^
+    --bagimliliksiz --degisenler "17.12.2026 16:00"
+```
+
+Sonraki koşularda `--degisenler son`. Ayrıntı ve ölçümler:
+[docs/CMS-GOC.md](docs/CMS-GOC.md).
+
 ### Paketlerin içinde ne var
 
 Universe'ler, bağlantılar, nesne ve uygulama düzeyi yetkiler, kullanıcı

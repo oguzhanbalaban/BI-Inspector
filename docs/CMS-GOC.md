@@ -849,3 +849,148 @@ ağaç ikiye bölünür).
 Geçici `.properties` dosyası parolayı içermek zorundadır — `lcm_cli` onu
 yalnız oradan okur — ve **iş biter bitmez silinir**. Çalışma klasörüne
 yazılmaz; oraya yalnız iş kaydı, `_durum.json` ve `GOC-RAPORU.md` düşer.
+
+
+## Yalnız değişenleri taşıma — tam göçten sonra (v2.7.0)
+
+Tam göç bittikten sonra, canlıya geçişe kadar kaynakta çalışma sürer. Bu
+kip kaynakta **bir tarihten sonra** oluşturulan ya da değişen nesneleri
+bulur ve yalnız onları taşır. Arayüzde iki göç yönteminde de *«Yalnız şu
+tarihten sonra değişenleri taşı»* kutusu, konsolda `--degisenler TARIH`.
+
+Koşu elle başlatılır; parola kaydedilmez, zamanlanmış görev yoktur.
+
+### Dayanak: `SI_UPDATE_TS` — ölçüldü
+
+laboratuvar (BI 2025), 18.12.2026 14:54. Ayrı bir deneme klasöründe her işlem
+yapıldı; önce ve sonra nesnenin `SI_UPDATE_TS`'i okundu.
+
+| İşlem | `SI_UPDATE_TS` |
+|---|---|
+| Nesne oluşturma / kopyalama | yeni (oluşturma anı) |
+| Nesneye yetki ekleme | nesnede **değişti** |
+| Klasöre yetki ekleme | klasörde **değişti**; çocuklarda değişmedi |
+| Nesneyi başka klasöre taşıma | nesnede **değişti**; iki klasörde de değişmedi |
+| Nesneyi yeniden adlandırma, açıklamasını değiştirme | nesnede **değişti** |
+| Klasörü yeniden adlandırma | klasörde **değişti** |
+| Klasöre nesne ekleme / klasörden çıkarma | klasörde **değişmedi** |
+| Yinelenen zamanlamanın her gün çalışması | **değişmedi** (kurulduğu andaki değer iki gün sonra aynıydı) |
+
+Sonuç: nesnenin kendi damgası yeter. Klasörün damgası yalnız klasörün
+**kendi** değişikliğini (yetki, ad, yeni açılma) gösterir; içeriğini
+göstermez. Zamanlamalar her çalışmada yeniden gitmez.
+
+Değer SDK'dan `java.util.Date` olarak gelir; Java yardımcısı onu epoch
+milisaniyesi olarak yazar (`TTS <id> <ms> <tür> <ad>`), karşılaştırma bu
+makinenin yerel saatiyle girilen eşikle yapılır.
+
+### Universe ve bağlantılar ayrı durur
+
+Universe ve bağlantılar `CI_INFOOBJECTS`'te değil `CI_APPOBJECTS`'tedir;
+klasör taraması onları **hiç görmez**. Tam göçte yalnız raporların
+bağımlılığı olarak geliyorlardı. Fark kipinde bu iki sorun çıkarır:
+
+1. Raporu değişmeyen bir universe değişmiş olabilir — bağımlılık yoluyla
+   hiç gelmez.
+2. Bağımlılıklar açıkken taşınan her rapor universe'ünü **ve bağlantısını**
+   hedefte üzerine yazar. Gerçek bir göçün kaydında sayıldı: bağlantı,
+   545 işin hepsinde `Overwritten` + `Commit is successful`. Hedefte yeni
+   veritabanına çevrilmiş bir bağlantı böylece geri ezilir.
+
+Çözüm: universe'ler kendi `SI_UPDATE_TS`'leriyle taranır (`TAPP` satırları)
+ve değişenler **ayrı bir işte**, klasörlerden sonra ve raporlardan önce
+gider. Ölçüldü (18.12.2026 15:24):
+
+```
+exportQuery1=SELECT * FROM CI_APPOBJECTS WHERE SI_ID IN (6009)
+exportDependencies=false
+→ Job summary : 1 DSL.Universe   ·   Overwritten   ·   Job status : Success
+```
+
+Bağlantı işe girmedi; koşudan önce ve sonra bağlantının `SI_UPDATE_TS`'i
+aynıydı. Değişen **bağlantılar taşınmaz**, yalnız bildirilir.
+
+Küçük bir tuzak: sorguda `SI_KIND='DSL.Universe'` ile eşleşen UNX için SDK
+`getKind()` çağrısı `DSL.MetaDataFile` döndürür. İkisi de universe sayılır.
+
+Bağımlılıklar açık bırakılırsa kayda `!!!` ile başlayan bir uyarı düşer.
+
+### Kaynakta silinenler
+
+Promotion Management hedefte silme yapmaz. Ama silinen nesne kaynağın Geri
+Dönüşüm Kutusu'nda `SI_KIND='RecycleBin'` türünde, adı
+`<eski ad> - <eski id>` olan ve damgası **silinme anını** gösteren bir
+nesneye dönüşür (ölçüldü, 18.12.2026 15:31). Fark kipi bunları taşımaz;
+«kaynakta silinen» başlığıyla listeler. Hedefte elle silinir. Kutu
+boşaltıldıysa liste boş gelir.
+
+### Koşunun akışı
+
+1. Kaynak ağacı okunur; eşik (`>=`) ve sonrasında değişenler ayrılır.
+   Damgası okunamayan nesne **değişmiş sayılır** (fazladan giden nesne
+   zaman kaybıdır, atlanan nesne sessiz eksik göçtür) ve sayısı bildirilir.
+   Ağaçta hiç damga yoksa (eski Java yardımcısı) koşu **reddedilir**;
+   "değişen yok" denmez.
+2. Plan kurulur: değişen klasörler (iskelet işi) → değişen universe'ler →
+   klasör başına değişen nesneler ve zamanlamalar. Yalnız zamanlaması
+   değişen klasör de iş alır.
+3. Değişenler kayda adlarıyla dökülür: **plana giren**, **kapsam dışı**
+   (sistem klasöründe, seçilmeyen klasörde ya da bağlantı) ve **kaynakta
+   silinen** ayrı ayrı. Tam liste `FARK-DEGISENLER.md` dosyasındadır.
+4. İşler her zamanki gibi tek tek gider; sonunda net durum yazılır.
+
+### Kayıtlar ayrı klasörde
+
+Fark koşusu, verilen kayıt klasörünün altında `fark-YYYYAAGG-SSDDSS` açar.
+Tam göçün kayıt klasörüne yazılsaydı iki şey bozulurdu: durum kaydı iş
+dosya adına göre tutulduğu için aynı adlı iş "daha önce taşındı" diye
+**atlanırdı**, ve tam göçün `NN.result` kayıtları ezilirdi.
+
+### Bir sonraki koşunun tarihi
+
+Koşu **eksiksiz** biterse (her iş `tamam` ya da yalnız kullanıcı/grup
+düştüğü için `kismi`) ve plandan iş çıkarılmadıysa, koşunun **başlangıç**
+anı kayıt klasöründeki `_fark.json`'a yazılır. Bir sonraki koşuda tarih
+ondan bir saat geri önerilir (konsolda `--degisenler son`). Hata alan,
+yarıda kalan ya da plandan iş çıkarılan koşu kaydı ilerletmez: aynı aralık
+yeniden taranır.
+
+Bir saatlik pay saat farkı içindir: eşik bu makinenin saatiyle tutulur,
+damgalar kaynak sunucunun saatiyle yazılır. Kaynak saati geri kalıyorsa
+aradaki fark kadar değişiklik kaçar. Payın bedeli, son koşudan önceki bir
+saatte değişenlerin bir kez daha gönderilmesidir (üzerine yazılır).
+
+Kayıt yalnız sunucu adlarını taşır. Başka bir kaynak/hedef için tutulmuş
+kayıttan tarih önerilmez.
+
+**İlk koşu** için böyle bir kayıt yoktur. Tarih alanı rastgele bir
+varsayılanda unutulursa tam göç ile o tarih arasındaki değişiklikler
+sessizce kaçar ve kayıt ilerlediği için bir daha aranmaz. Bu yüzden arayüz
+ilk tarihi kayıt klasöründeki **en eski iş kaydının** zamanından (tam göçün
+ilk işi; bir saat geri) önerir ve başlamadan önce tarihi **onaylatır**.
+Öneri yalnız öneridir: göç o klasöre birkaç oturumda yazıldıysa gerçek
+başlangıç daha eski olabilir. Konsolda tarih her zaman açıkça yazılır.
+
+### Seçimin kapsamı genişledi (tam göçü de etkiler)
+
+Arayüzün 2. adımındaki klasör listesi yalnız **WebI raporu olan**
+klasörleri gösterir. Altında yalnız Excel, PDF ya da yayın duran klasör
+listede yoktur, seçilemez ve plan tam yol eşleşmesi aradığı için içeriği
+dışarıda kalıyordu. Artık listede görünmeyen klasör, listede görünen **en
+yakın atası seçiliyse** kapsama girer ve kayda yazılır. Bilerek işareti
+kaldırılan klasörün altı dışarıda kalmaya devam eder.
+
+### Ölçülemeyenler
+
+Laboratuvar tek sunuculu (kaynak = hedef) olduğu için:
+
+- Taşıma işlemi **kaynaktaki** nesnenin damgasını değiştiriyor mu?
+  Değiştirmemesi beklenir. Değiştiriyorsa bir koşuda taşınanlar sonraki
+  koşuda yeniden listelenir.
+- Yeni bir yinelenen zamanlama hedefe çalışır mı, duraklatılmış mı gelir?
+- Universe güvenlik profili tek başına değişince universe'ün damgası
+  değişir mi?
+
+Uçtan uca denemeler (aynı sistem, 18.12.2026): 2 klasör + 2 rapor → 3 iş,
+3'ü `tamam`, 4 nesnenin 4'ü gitti; 1 universe → 1 iş `tamam`, bağlantı
+dokunulmadı; 9 silinen nesne adıyla listelendi.

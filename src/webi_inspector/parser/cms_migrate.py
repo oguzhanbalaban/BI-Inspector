@@ -49,13 +49,14 @@ paketleri üstten alta (önce ebeveyn klasör) numaralı olarak gelir.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
 import shutil
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Optional
 
 from . import lcm_run
@@ -201,6 +202,13 @@ class MigTree:
     # görünmüyordu. Kural "hiçbir rapor kaçmasın" olduğu için artık
     # bildiriliyorlar.
     orphans: list = field(default_factory=list)
+    # Nesne/klasör/zamanlama başına SON DEĞİŞİM: id -> (epoch ms, tür, ad).
+    # Yalnız "değişenleri taşı" kipi kullanır (bkz. `fark_sec`). Eski Java
+    # yardımcısı bu satırları üretmez; o zaman sözlük boş kalır.
+    damgalar: dict = field(default_factory=dict)
+    # Universe ve bağlantıların son değişimi: id -> (epoch ms, tür, ad).
+    # Bunlar CI_APPOBJECTS'te durur; klasör ağacının parçası değildir.
+    uygulama: dict = field(default_factory=dict)
     message: str = ""
 
 
@@ -284,12 +292,29 @@ class MigResult:
 
 
 # ------------------------------------------------------------ ağaç okuma
-def satir_coz(line: str, byid: dict, orphans: Optional[list] = None) -> None:
+def satir_coz(line: str, byid: dict, orphans: Optional[list] = None,
+              damgalar: Optional[dict] = None,
+              uygulama: Optional[dict] = None) -> None:
     """Java yardımcısının TEK bir ağaç satırını `byid` sözlüğüne işler.
 
     `read_tree` ile testler arasında ortak: satır biçimini iki yerde ayrı ayrı
     yazmak, 8. sütun (klasör türü) eklenince birinin unutulması demekti.
+
+    `TTS <id> <epochMs> <tür> <ad>` satırları (v2.7.0) `damgalar` sözlüğüne
+    yazılır; sözlük verilmediyse yok sayılır. Damgası okunamayan nesne 0 ile
+    girer — "değişmedi" değil "bilinmiyor" demektir. `TAPP` satırları aynı
+    biçimdedir ve universe/bağlantıları (CI_APPOBJECTS) `uygulama` sözlüğüne
+    yazar.
     """
+    if line.startswith(("TTS\t", "TAPP\t")):
+        hedef = damgalar if line.startswith("TTS") else uygulama
+        if hedef is None:
+            return
+        p = line.split("\t")
+        if len(p) >= 4 and p[1].strip().isdigit():
+            hedef[int(p[1])] = (max(0, _int(p[2])), p[3].strip(),
+                                p[4].strip() if len(p) >= 5 else "")
+        return
     if line.startswith("TFOLDER\t"):
         p = line.split("\t")
         if len(p) >= 7:
@@ -344,7 +369,8 @@ def read_tree(cms: str, user: str, password: str, auth: str,
 
     def on_line(line: str):
         if line[:1] == "T":
-            satir_coz(line, byid, res.orphans)
+            satir_coz(line, byid, res.orphans, res.damgalar,
+                      res.uygulama)
         elif line.startswith("INFO "):
             m = re.match(r"(\d+) nesne(?:, (\d+) yinelenen zamanlama)? tarandi",
                          line[5:])
@@ -399,7 +425,18 @@ def _int(s: str, default: int = 0) -> int:
 # ÖLÇÜLDÜ (17.12.2026): v2.4.0'da "klasor_yalniz" türü eklendi ama bu liste
 # yoktu; karşılaştırma 14 ayrı yere `kind == "klasor"` diye dağılmıştı ve
 # arayüz yeni kipte "Paketlenecek içerik bulunamadı" deyip durdu.
-ICERIK_TURLERI = ("klasor", "koksuz", "klasor_yalniz")
+ICERIK_TURLERI = ("klasor", "koksuz", "klasor_yalniz", "uygulama")
+
+# CI_APPOBJECTS'te duran, klasör taramasının GÖRMEDİĞİ türler. UNX'in
+# SI_KIND'i sorguda `DSL.Universe` diye eşleşir ama SDK `DSL.MetaDataFile`
+# döndürür (laboratuvarda ölçüldü, 18.12.2026); ikisi de listede.
+EVREN_TURLERI = frozenset({"Universe", "DSL.Universe", "DSL.MetaDataFile"})
+BAGLANTI_TURLERI = frozenset({"CCIS.DataConnection", "CommonConnection"})
+# SİLİNEN nesnenin Geri Dönüşüm Kutusu'ndaki hâli. Laboratuvarda ölçüldü
+# (18.12.2026 15:31): silinen nesne bu türde, adı "<eski ad> - <eski id>"
+# olan ve damgası SİLİNME ANINI gösteren bir nesneye dönüşür. Taşınmaz;
+# "kaynakta ne silindi" listesinin kaynağıdır.
+COP_TURU = "RecycleBin"
 
 
 def _sonuclandir(pkgs: list, atlanan: list) -> list:
@@ -413,6 +450,69 @@ def _sonuclandir(pkgs: list, atlanan: list) -> list:
 
 
 # --------------------------------------------------------------- planlama
+def _degisen_klasorler(klasorler: list, skeleton_ids: Optional[set]) -> list:
+    """`skeleton_ids` verildiyse yalnız o kimlikteki klasörler kalır."""
+    if skeleton_ids is None:
+        return klasorler
+    return [f for f in klasorler if f.folder_id in skeleton_ids]
+
+
+def _iskelet_paketi(klasor_idleri: list, kapsam_boyu: int,
+                    yalniz_degisen: bool) -> list:
+    """İskelet paketi — tek elemanlı liste, üretilmeyecekse boş liste.
+
+    Kimlik listesi boşsa eski davranış TÜM klasörleri soran yedek sorgudur.
+    "Değişenleri taşı" kipinde (`yalniz_degisen`) boş liste "hiçbir klasör
+    değişmedi" demektir; yedek sorgu orada bütün ağacı gönderirdi, o yüzden
+    paket hiç üretilmez.
+    """
+    if klasor_idleri:
+        q = build_id_query(klasor_idleri)
+    elif yalniz_degisen:
+        return []
+    else:
+        q = ("SELECT * FROM CI_INFOOBJECTS WHERE SI_KIND='Folder' "
+             "AND SI_INSTANCE=0")
+    return [MigPackage(
+        order=0, kind="iskelet",
+        label=("İskelet — klasör ağacı, gruplar, erişim seviyeleri, "
+               "yetkiler"),
+        filename="00_iskelet.lcmbiar", query=q,
+        expected=len(klasor_idleri) or kapsam_boyu)]
+
+
+def build_app_query(ids: list) -> str:
+    """Universe gibi UYGULAMA nesnelerini kimlikleriyle getiren sorgu.
+
+    Bunlar `CI_INFOOBJECTS`'te değil `CI_APPOBJECTS`'tedir; `build_id_query`
+    onları bulamaz. Laboratuvarda ölçüldü (laboratuvar, 18.12.2026 15:24):
+    ``SELECT * FROM CI_APPOBJECTS WHERE SI_ID IN (6009)`` +
+    ``exportDependencies=false`` → ``Job summary : 1 DSL.Universe``,
+    ``Overwritten``, bağlantı işe GİRMEDİ.
+    """
+    # Kimlik listesi TEK yerde kurulur (`build_id_query`); burada yalnız
+    # tablo adı değişir. Kimlikler ağaç taramasından gelen tamsayılardır.
+    return build_id_query([int(i) for i in ids]).replace(
+        "CI_INFOOBJECTS", "CI_APPOBJECTS", 1)
+
+
+def _uygulama_paketi(app_ids: Optional[list], sira: int) -> list:
+    """Değişen universe'lerin paketi — tek elemanlı liste ya da boş liste."""
+    if not app_ids:
+        return []
+    idler = sorted(set(app_ids))
+    return [MigPackage(
+        order=sira, kind="uygulama",
+        label="Universe'ler — kendi tarihiyle değişenler (%d)" % len(idler),
+        filename="%02d_universeler.lcmbiar" % sira,
+        query=build_app_query(idler), expected=len(idler))]
+
+
+def _gonderilecek_var(f: MigFolder, include_schedules: bool) -> bool:
+    """Klasörde pakete girecek nesne ya da (isteniyorsa) zamanlama var mı."""
+    return bool(f.obj_ids) or bool(include_schedules and f.inst_ids)
+
+
 def plan_packages(folders: list[MigFolder], skeleton: bool = True,
                   max_per_package: int = 200, include_schedules: bool = True,
                   only_paths: Optional[list[str]] = None,
@@ -420,7 +520,9 @@ def plan_packages(folders: list[MigFolder], skeleton: bool = True,
                   folders_only: bool = False,
                   root: str = "", skip_system: bool = True,
                   orphans: Optional[list] = None,
-                  exclude_paths: Optional[list] = None) -> list[MigPackage]:
+                  exclude_paths: Optional[list] = None,
+                  skeleton_ids: Optional[set] = None,
+                  app_ids: Optional[list] = None) -> list[MigPackage]:
     """Üretilecek paketleri import SIRASIYLA listeler.
 
     İçeriği olmayan klasörler için paket üretilmez — onlar zaten iskelet
@@ -450,6 +552,16 @@ def plan_packages(folders: list[MigFolder], skeleton: bool = True,
     seçmişken iskelete **746 klasör** giriyordu, çünkü seçim yalnız içerik
     paketlerine uygulanıyordu. Kullanıcının hiç seçmediği `~WebIntelligence`
     ve kişisel klasörler işin içinde görünüyordu.
+
+    `skeleton_ids` ("değişenleri taşı" kipi): verilirse klasör paketleri
+    yalnız bu kimlikteki klasörleri taşır — yeni açılan ya da yetkisi/adı
+    değişen klasörler. Boş küme "hiçbir klasör değişmedi" demektir; o zaman
+    iskelet paketi HİÇ üretilmez (sorgu boş kalınca tüm klasörlere düşen eski
+    yedek sorgu burada kullanılmaz). `None` eski davranıştır.
+
+    `app_ids` ("değişenleri taşı" kipi): kendi tarihiyle değiştiği saptanan
+    universe'lerin kimlikleri. Klasörlerden sonra, raporlardan ÖNCE tek bir
+    pakette gider (bkz. `_uygulama_paketi`). Tam göçte verilmez.
 
     `root` verilirse yalnız o klasör ve altı paketlenir. Gerçek bir göçte bu
     neredeyse her zaman gerekir: CMS'te `Probes`, `Workflow Assistant`,
@@ -544,24 +656,21 @@ def plan_packages(folders: list[MigFolder], skeleton: bool = True,
                 "exist' verir",
                 "boş"))
         dusen_id = {f.folder_id for f in dusen}
-        kapsam_id = [f.folder_id for f in iskelet_f]
-        if kapsam_id:
-            q = build_id_query(kapsam_id)
-        else:
-            q = ("SELECT * FROM CI_INFOOBJECTS WHERE SI_KIND='Folder' "
-                 "AND SI_INSTANCE=0")
+        iskelet_f = _degisen_klasorler(iskelet_f, skeleton_ids)
         # YALNIZ-KLASÖR kipinde ayrı bir iskelet paketi ÜRETİLMEZ: o kipin
         # paketleri zaten iskeletin ta kendisidir, sadece gruplara bölünmüş
         # hâli. İkisi birden üretilirse aynı klasörler iki kez gönderilir.
         if not folders_only:
-            pkgs.append(MigPackage(
-                order=0, kind="iskelet",
-                label=("İskelet — klasör ağacı, gruplar, erişim seviyeleri, "
-                       "yetkiler"),
-                filename="00_iskelet.lcmbiar", query=q,
-                expected=len(kapsam_id) or len(kapsam)))
+            pkgs.extend(_iskelet_paketi(
+                [f.folder_id for f in iskelet_f], len(kapsam),
+                skeleton_ids is not None))
 
     haric = set(exclude_paths or ())
+    # Değişen universe'ler: klasörlerden sonra, raporlardan önce. Yalnız-
+    # klasör kipinde içerik gitmez; universe de gitmez.
+    evren_paketi = [] if folders_only else _uygulama_paketi(app_ids, n + 1)
+    pkgs += evren_paketi
+    n += len(evren_paketi)
 
     # ---------------------------------------- YALNIZ KLASÖRLER (içerik yok)
     if folders_only:
@@ -615,7 +724,10 @@ def plan_packages(folders: list[MigFolder], skeleton: bool = True,
 
     # Ebeveyn önce: yol derinliğine, sonra alfabetik
     for f in sorted(kapsam, key=lambda x: (x.depth, x.path)):
-        if not f.obj_ids:
+        # Zamanlamanın ebeveyni rapordur; tam göçte raporu olmayan klasörde
+        # zamanlama da olmaz. "Değişenleri taşı" kipinde ise rapor eski,
+        # zamanlaması yeni olabilir — o klasör de paket almalı.
+        if not _gonderilecek_var(f, include_schedules):
             continue
         # İskelete alınamayan klasörün İÇERİĞİ de gönderilemez: hedefte
         # yeri yoktur, lcm_cli "Parent Id referenced does not exist" verir.
@@ -775,6 +887,638 @@ def build_id_query(ids: list[int]) -> str:
     """
     return ("SELECT * FROM CI_INFOOBJECTS WHERE SI_ID IN ("
             + ",".join(str(i) for i in ids) + ")")
+
+
+# ============================================================ FARK KİPİ
+# "Şu tarihten sonra değişenleri taşı." Tam göç bittikten sonra, canlıya
+# geçişe kadar kaynakta değişen nesneleri hedefe yetiştirmek için.
+#
+# DAYANAK — laboratuvarda ölçüldü (laboratuvar, BI 2025, 18.12.2026 14:54);
+# her satırda işlem yapıldı, önce ve sonra `SI_UPDATE_TS` okundu:
+#
+# ==========================================  ===========================
+# işlem                                       SI_UPDATE_TS
+# ==========================================  ===========================
+# nesne oluşturma / kopyalama                 yeni (= oluşturma zamanı)
+# nesneye yetki ekleme                        nesnede DEĞİŞTİ
+# klasöre yetki ekleme                        klasörde DEĞİŞTİ (çocuklarda değil)
+# nesneyi başka klasöre taşıma                nesnede DEĞİŞTİ (klasörlerde değil)
+# nesneyi yeniden adlandırma / açıklama       nesnede DEĞİŞTİ
+# klasörü yeniden adlandırma                  klasörde DEĞİŞTİ
+# klasöre nesne ekleme / çıkarma              klasörde DEĞİŞMEDİ
+# yinelenen zamanlamanın her gün çalışması    DEĞİŞMEDİ (2 gün sonra aynı)
+# ==========================================  ===========================
+#
+# Yani nesnenin kendi damgası yeter; klasörün damgası yalnız klasörün KENDİ
+# değişikliğini (yetki, ad, yeni açılma) gösterir.
+#
+# KÖR NOKTA: kaynakta SİLİNEN nesne. Damgası olmaz, taramada görünmez;
+# Promotion Management da hedefte silme yapmaz. Hedefte elle silinir.
+
+# Son koşunun başlangıcından ne kadar GERİDEN başlanacağı. Eşik bu makinenin
+# saatiyle tutulur, damgalar kaynak sunucunun saatiyle yazılır; kaynak saati
+# geri kalıyorsa aradaki fark kadar değişiklik kaçar. Bir saat, etki alanına
+# üye makineler arasındaki farkın (Kerberos sınırı 5 dk) çok üstünde. Bedeli:
+# son koşudan önceki bir saatte değişenler bir kez daha gönderilir (zararsız,
+# üzerine yazılır).
+FARK_PAYI_MS = 60 * 60 * 1000
+
+FARK_KAYDI = "_fark.json"
+FARK_RAPORU = "FARK-DEGISENLER.md"
+
+_TARIH_BICIMLERI = ("%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M", "%d.%m.%Y",
+                    "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d")
+
+
+@dataclass
+class Degisen:
+    """Eşikten sonra değişmiş tek bir nesne (rapor ve ekran için)."""
+    nesne_id: int
+    tur: str                  # SI_KIND
+    ad: str
+    yol: str                  # içinde durduğu klasör (klasörse kendi yolu)
+    zaman_ms: int             # 0 = damgası okunamadı
+    # "nesne" | "zamanlama" | "klasor" | "koksuz" | "evren" | "baglanti"
+    # | "silinen" (kaynağın Geri Dönüşüm Kutusu'nda; hedefte elle silinir)
+    cesit: str
+    # Plana girdi mi. Plan kurulunca `fark_plani_isle` yazar; False = değişmiş
+    # ama taşınmayacak (sistem klasöründe ya da seçilen kapsamın dışında).
+    planda: bool = True
+
+
+@dataclass
+class FarkSecimi:
+    ok: bool = False
+    message: str = ""
+    # TÜM klasörler (yol ve ata hesabı için); `obj_ids`/`inst_ids` yalnız
+    # değişenleri taşır.
+    folders: list = field(default_factory=list)
+    orphans: list = field(default_factory=list)
+    klasor_idleri: set = field(default_factory=set)   # kendisi değişen klasörler
+    # Kendi tarihiyle değişen universe'ler (CI_APPOBJECTS). Bağlantılar
+    # buraya GİRMEZ: taşınmaz, yalnız bildirilir (bkz. `fark_sec`).
+    evren_idleri: list = field(default_factory=list)
+    degisenler: list = field(default_factory=list)
+    damgasiz: int = 0         # damgası okunamadığı için gönderilenler
+    # False = kip KAPALI (tam göç): `folders`/`orphans` ağacın kendisidir.
+    aktif: bool = True
+    esik_ms: int = 0
+
+    @property
+    def iskelet_idleri(self) -> Optional[set]:
+        """`plan_packages(skeleton_ids=…)` değeri; kip kapalıysa `None`."""
+        return self.klasor_idleri if self.aktif else None
+
+    @property
+    def bos(self) -> bool:
+        """Kip açık ama eşikten sonra değişen hiçbir şey yok."""
+        return self.aktif and self.ok and not self.degisenler
+
+
+def tarih_coz(metin: str) -> int:
+    """`17.12.2026 16:00` ya da `2026-12-17 16:00` → epoch ms (yerel saat).
+
+    Saat yazılmazsa gün başı (00:00). Çözülemezse `ValueError`.
+    """
+    temiz = " ".join((metin or "").split())
+    for bicim in _TARIH_BICIMLERI:
+        try:
+            an = datetime.datetime.strptime(temiz, bicim)
+            return int(an.timestamp() * 1000)
+        except (ValueError, OverflowError, OSError):
+            continue
+    raise ValueError("Geçersiz tarih: %r. Örnek: 17.12.2026 16:00 ya da "
+                     "2026-12-17 16:00" % (metin,))
+
+
+def fark_esigi(metin: str, workdir: str, kaynak: str,
+               hedef: str) -> Optional[int]:
+    """Kullanıcının yazdığı eşik → epoch ms; boşsa `None` (kip kapalı).
+
+    `son` yazılırsa önceki başarılı koşunun kaydından önerilir
+    (`fark_onerisi`). Çözülemeyen tarih ya da bulunamayan kayıt `ValueError`.
+    """
+    temiz = (metin or "").strip()
+    if not temiz:
+        return None
+    if temiz.lower() != "son":
+        return tarih_coz(temiz)
+    oneri = fark_onerisi(workdir, kaynak, hedef)
+    if oneri is None:
+        raise ValueError(
+            "'son' için bu kayıt klasöründe (%s) aynı kaynak ve hedefe ait "
+            "önceki bir başarılı koşu kaydı yok; tarihi açıkça yazın."
+            % workdir)
+    return oneri
+
+
+def tarih_yaz(ms: int) -> str:
+    """Epoch ms → `17.12.2026 16:00:00` (yerel saat); 0 → `bilinmiyor`."""
+    if not ms or ms <= 0:
+        return "bilinmiyor"
+    try:
+        return datetime.datetime.fromtimestamp(ms / 1000).strftime(
+            "%d.%m.%Y %H:%M:%S")
+    except (ValueError, OverflowError, OSError):
+        return "bilinmiyor"
+
+
+def fark_sec(tree: MigTree, since_ms: int) -> FarkSecimi:
+    """Ağaçtan yalnız `since_ms` ve SONRASINDA değişenleri ayırır.
+
+    Dönen klasör listesi `plan_packages`'a olduğu gibi verilir; özgün ağaç
+    değiştirilmez. Kural "şüphede gönder": damgası okunamayan nesne değişmiş
+    sayılır (fazladan bir nesne zaman kaybıdır, atlanan nesne sessiz eksik
+    göçtür) ve `damgasiz` sayacında bildirilir.
+
+    Ağaçta HİÇ damga yoksa (eski Java yardımcısı) seçim reddedilir; "değişen
+    nesne yok" denmez.
+    """
+    damga = tree.damgalar or {}
+    if not damga:
+        return FarkSecimi(esik_ms=since_ms, message=(
+            "Kaynak ağaçta değişim tarihi yok — uygulamanın Java yardımcısı "
+            "eski ya da tarihler okunamadı. Değişenler ayırt edilemediği için "
+            "hiçbir şey gönderilmedi. Uygulamanın güncel sürümünü kurun."))
+    sec = FarkSecimi(ok=True, esik_ms=since_ms)
+
+    def degisti(nid: int) -> bool:
+        d = damga.get(nid)
+        if d is None or d[0] <= 0:
+            sec.damgasiz += 1
+            return True
+        return d[0] >= since_ms
+
+    def kayit(nid: int, yol: str, cesit: str, tur: str = "") -> None:
+        d = damga.get(nid) or (0, tur or "?", "")
+        sec.degisenler.append(Degisen(
+            nesne_id=nid, tur=d[1] or tur or "?",
+            ad=d[2] or ("(id %d)" % nid), yol=yol, zaman_ms=d[0],
+            cesit=cesit))
+
+    def cop_mu(nid: int, tur: str = "") -> bool:
+        return tur == COP_TURU or (damga.get(nid) or (0, ""))[1] == COP_TURU
+
+    for f in tree.folders:
+        if degisti(f.folder_id):
+            sec.klasor_idleri.add(f.folder_id)
+            kayit(f.folder_id, f.path, "klasor", f.folder_kind)
+        degisen = [i for i in f.obj_ids if degisti(i)]
+        # Geri Dönüşüm Kutusu nesnesi bir klasörde görünse bile ASLA
+        # gönderilmez; yalnız "silinen" diye bildirilir.
+        nesneler = [i for i in degisen if not cop_mu(i)]
+        ornekler = [i for i in f.inst_ids if degisti(i)]
+        for i in degisen:
+            # Silinenin "klasörü" Geri Dönüşüm Kutusu'nun kendisidir
+            # (laboratuvarda "12" adlı klasör); o yol yazılmaz.
+            if cop_mu(i):
+                kayit(i, "", "silinen")
+            else:
+                kayit(i, f.path, "nesne")
+        for i in ornekler:
+            kayit(i, f.path, "zamanlama")
+        sec.folders.append(replace(
+            f, obj_ids=nesneler, inst_ids=ornekler,
+            kinds=_secilen_turler(f, nesneler, damga),
+            direct_objects=len(nesneler), direct_instances=len(ornekler)))
+    for o in tree.orphans:
+        if not degisti(o[0]):
+            continue
+        if cop_mu(o[0], o[2]):
+            kayit(o[0], "", "silinen", o[2])
+        else:
+            sec.orphans.append(o)
+            kayit(o[0], "", "koksuz", o[2])
+    _uygulama_degisenleri(tree, since_ms, sec)
+    return sec
+
+
+def _secilen_turler(f: MigFolder, nesneler: list, damga: dict) -> dict:
+    """Seçilen nesnelerin tür dökümü ("sistem klasöründe gerçek içerik var
+    mı" kuralı buna bakıyor). Türü bilinmeyen nesne varsa klasörün özgün
+    dökümü korunur: bilinmeyen yüzünden içerik elenmesin."""
+    if any(i not in damga for i in nesneler):
+        return dict(f.kinds)
+    turler: dict = {}
+    for i in nesneler:
+        tur = damga[i][1] or "?"
+        turler[tur] = turler.get(tur, 0) + 1
+    return turler
+
+
+def _uygulama_degisenleri(tree: MigTree, since_ms: int,
+                          sec: FarkSecimi) -> None:
+    """Değişen universe ve bağlantıları `sec`e işler.
+
+    Bunlar klasör ağacında değildir (CI_APPOBJECTS); kendi damgalarıyla
+    değerlendirilir. Universe taşınır. BAĞLANTI TAŞINMAZ, yalnız bildirilir:
+    hedefteki bağlantı yeni veritabanına çevrilmiş olabilir ve kaynaktaki
+    tanım onu geri ezerdi (müşteri kaydında ölçüldü: bağımlılık olarak gelen
+    bağlantı 545 işin hepsinde hedefte üzerine yazılmıştı).
+    """
+    for nid, (ms, tur, ad) in sorted((tree.uygulama or {}).items()):
+        if tur in EVREN_TURLERI:
+            cesit = "evren"
+        elif tur in BAGLANTI_TURLERI:
+            cesit = "baglanti"
+        else:
+            continue
+        if 0 < ms < since_ms:
+            continue
+        if ms <= 0:
+            sec.damgasiz += 1
+        if cesit == "evren":
+            sec.evren_idleri.append(nid)
+        sec.degisenler.append(Degisen(
+            nesne_id=nid, tur=tur, ad=ad or ("(id %d)" % nid), yol="",
+            zaman_ms=ms, cesit=cesit))
+
+
+def fark_uygula(tree: MigTree, esik_ms: Optional[int],
+                log: Optional[Callable[[str], None]] = None) -> FarkSecimi:
+    """Arayüzün ve konsolun ORTAK girişi: eşik varsa değişenleri ayırır ve
+    dökümünü kayda yazar; yoksa ağacı olduğu gibi (kip kapalı) döndürür.
+
+    Dönen nesnenin `folders`, `orphans` ve `iskelet_idleri` alanları her iki
+    durumda da `plan_packages`'a doğrudan verilir.
+    """
+    if esik_ms is None:
+        return FarkSecimi(ok=True, aktif=False, folders=tree.folders,
+                          orphans=tree.orphans)
+    sec = fark_sec(tree, esik_ms)
+    # Döküm plan kurulduktan SONRA yazılır (`fark_plani_isle`): hangi
+    # değişikliğin taşınacağı ancak o zaman bellidir. Değişen yoksa plan da
+    # kurulmaz; o durumu burada söyle.
+    if sec.bos and log:
+        for satir in fark_dokumu(sec, esik_ms):
+            log(satir)
+    return sec
+
+
+def fark_plani_isle(sec: FarkSecimi, packages: list,
+                    log: Optional[Callable[[str], None]] = None,
+                    options: Optional[ContentOptions] = None) -> None:
+    """Değişenlerden hangilerinin PLANA girdiğini işaretler, dökümü yazar.
+
+    Bir değişiklik plana girmeyebilir: sistem klasöründedir (ör. kaynağın
+    kendi `LCM/Promotion Jobs` işleri), seçilmeyen bir klasördedir ya da
+    zamanlamalar kapalıdır. Listede "değişmiş" görünüp taşınmaması yanıltıcı
+    olduğu için ikisi ayrı gösterilir. Kip kapalıysa hiçbir şey yapmaz.
+
+    `options` verilir ve bağımlılıklar AÇIKSA kayda uyarı düşer: o durumda
+    taşınan her raporla birlikte universe ve bağlantı da hedefte üzerine
+    yazılır.
+    """
+    if not sec.aktif:
+        return
+    from . import cms_restore as _geri
+    planda: set = set()
+    for p in packages:
+        if p.filename:
+            planda.update(_geri.sorgu_idleri(p.query))
+    for d in sec.degisenler:
+        d.planda = d.cesit != "silinen" and str(d.nesne_id) in planda
+    if not log:
+        return
+    for satir in fark_dokumu(sec, sec.esik_ms):
+        log(satir)
+    if (options or ContentOptions()).dependencies:
+        log("!!! Bağımlılıklar AÇIK: taşınan her raporla birlikte universe'ü "
+            "ve BAĞLANTISI da hedefte üzerine yazılır. Hedefte bağlantıları "
+            "ya da universe'leri değiştirdiyseniz «Bağımlılıklar» kutusunu "
+            "kapatın; değişen universe'ler zaten kendi tarihleriyle "
+            "yakalanıp ayrı taşınıyor.")
+
+
+def fark_plan_durumu(packages: list, sec: FarkSecimi) -> str:
+    """Planda gönderilecek iş var mı: ``var`` | ``yok`` | ``kapsam_disi``.
+
+    Tam göçte içerik paketi yoksa ``yok`` (hata). "Değişenleri taşı" kipinde
+    yalnız KLASÖR değişmiş olabilir (yetki, ad): iskelet paketi tek başına
+    geçerli bir iştir. O da yoksa değişenlerin hepsi seçilen kapsamın
+    dışındadır — hata değil, bilgi (``kapsam_disi``).
+    """
+    if any(p.kind in ICERIK_TURLERI for p in packages):
+        return "var"
+    if not sec.aktif:
+        return "yok"
+    if any(p.kind == "iskelet" for p in packages):
+        return "var"
+    return "kapsam_disi"
+
+
+def fark_kayit_klasoru(kayit_kok: str, sec: FarkSecimi, baslangic_ms: int,
+                       log: Optional[Callable[[str], None]] = None) -> str:
+    """Koşunun kayıt klasörü. Kip açıksa ayrı `fark-…` klasörünü açar ve
+    değişenler raporunu içine yazar; kapalıysa `kayit_kok`un kendisidir."""
+    if not sec.aktif:
+        return kayit_kok
+    klasor = fark_klasoru(kayit_kok, baslangic_ms)
+    fark_raporu_yaz(klasor, sec, sec.esik_ms)
+    if log:
+        log("Bu koşunun kayıtları: " + klasor)
+    return klasor
+
+
+def fark_ozeti(sec: FarkSecimi) -> str:
+    """`1 klasör, 2 nesne, 1 zamanlama değişmiş` — tek satır."""
+    say = {"klasor": 0, "nesne": 0, "zamanlama": 0, "evren": 0, "baglanti": 0,
+           "silinen": 0}
+    for d in sec.degisenler:
+        say["nesne" if d.cesit == "koksuz" else d.cesit] += 1
+    metin = "%d klasör, %d nesne, %d zamanlama" % (
+        say["klasor"], say["nesne"], say["zamanlama"])
+    if say["evren"]:
+        metin += ", %d universe" % say["evren"]
+    if say["baglanti"]:
+        metin += ", %d bağlantı" % say["baglanti"]
+    metin += " değişmiş"
+    if say["silinen"]:
+        metin += "; %d silinen" % say["silinen"]
+    if sec.damgasiz:
+        metin += (" (%d tanesinin tarihi okunamadı, emniyet için dâhil edildi)"
+                  % sec.damgasiz)
+    return metin
+
+
+def fark_dokumu(sec: FarkSecimi, since_ms: int, en_cok: int = 200) -> list:
+    """Kayda yazılacak satırlar: eşik, özet ve değişenlerin adları.
+
+    Uzun listede yalnız ilk `en_cok` satır basılır; tamamı raporda durur.
+    """
+    satirlar = ["--- Eşik: %s ve sonrası — %s."
+                % (tarih_yaz(since_ms), fark_ozeti(sec))]
+    if not sec.degisenler:
+        satirlar.append("Bu tarihten sonra değişen nesne yok; taşınacak bir "
+                        "şey kalmadı.")
+        return satirlar
+    sirali = sorted(sec.degisenler, key=lambda x: (x.yol, x.cesit, x.ad))
+    silinen = [d for d in sirali if d.cesit == "silinen"]
+    giren = [d for d in sirali if d.planda and d.cesit != "silinen"]
+    disi = [d for d in sirali if not d.planda and d.cesit != "silinen"]
+    satirlar.append("    plana giren: %d, kapsam dışı: %d"
+                    % (len(giren), len(disi))
+                    + (", kaynakta silinen: %d" % len(silinen)
+                       if silinen else ""))
+    satirlar += _fark_satirlari(giren, en_cok)
+    if silinen:
+        satirlar.append("    Kaynakta SİLİNMİŞ (Geri Dönüşüm Kutusu'nda) — "
+                        "taşınmaz; hedefte elle silin. Adın sonundaki sayı "
+                        "kaynaktaki eski kimliktir:")
+        satirlar += _fark_satirlari(silinen, max(20, en_cok // 4))
+    if disi:
+        satirlar.append("    Kapsam dışı — değişmiş ama TAŞINMAYACAK (sistem "
+                        "klasöründe, seçtiğiniz kapsamın dışında ya da "
+                        "bağlantı; bağlantılar hedefte elle güncellenir):")
+        satirlar += _fark_satirlari(disi, max(20, en_cok // 10))
+    return satirlar
+
+
+_CESIT_ADI = {"nesne": "nesne", "zamanlama": "zamanlama",
+              "klasor": "klasör", "koksuz": "köksüz",
+              "evren": "universe", "baglanti": "bağlantı",
+              "silinen": "silinen"}
+
+
+def _fark_satirlari(degisenler: list, en_cok: int) -> list:
+    """Değişen başına bir kayıt satırı; `en_cok`tan fazlası sayıyla özetlenir."""
+    satirlar = []
+    for d in degisenler[:en_cok]:
+        yer = d.yol if d.cesit == "klasor" else (
+            (d.yol + "/" if d.yol else "") + d.ad)
+        satirlar.append("   %s  %-9s %s  (%s)" % (
+            tarih_yaz(d.zaman_ms), _CESIT_ADI.get(d.cesit, d.cesit), yer,
+            d.tur))
+    if len(degisenler) > en_cok:
+        satirlar.append("   … %d satır daha; tam liste %s dosyasında."
+                        % (len(degisenler) - en_cok, FARK_RAPORU))
+    return satirlar
+
+
+def fark_kapanisi(workdir: str, kaynak: str, hedef: str, baslangic_ms: int,
+                  res: "MigResult", sec: Optional[FarkSecimi] = None,
+                  eksiltildi: bool = False,
+                  log: Optional[Callable[[str], None]] = None) -> str:
+    """Koşu bitince son-koşu kaydını (gerekiyorsa) ilerletir; ne yaptığını
+    anlatan tek satırı kayda yazar ve döndürür.
+
+    `sec` verilir ve kip KAPALIYSA (tam göç) hiçbir şey yapmaz, boş metin
+    döner.
+
+    `eksiltildi`: kullanıcı plan ekranında iş çıkardıysa True. O zaman kayıt
+    İLERLEMEZ — çıkarılan işlerin nesneleri bir sonraki koşuda yeniden
+    önerilmeli, yoksa bir daha hiç görünmezler.
+    """
+    if sec is not None and not sec.aktif:
+        return ""
+    if eksiltildi:
+        cumle = ("Plandan iş çıkardığınız için son-koşu kaydı ilerletilmedi: "
+                 "bir sonraki koşu aynı tarihten başlamalı.")
+    elif not fark_tamamlandi(res):
+        cumle = ("Koşu eksik bittiği için son-koşu kaydı ilerletilmedi: bir "
+                 "sonraki koşu aynı tarihten başlamalı.")
+    else:
+        fark_kaydi_yaz(workdir, kaynak, hedef, baslangic_ms)
+        cumle = ("Son-koşu kaydı ilerletildi. Bir sonraki koşu için önerilen "
+                 "tarih: %s (bu koşunun başlangıcından bir saat geri)."
+                 % tarih_yaz(baslangic_ms - FARK_PAYI_MS))
+    if log:
+        log(cumle)
+    return cumle
+
+
+def fark_raporu_yaz(workdir: str, sec: FarkSecimi, since_ms: int) -> str:
+    """Değişenleri adlarıyla `FARK-DEGISENLER.md` dosyasına yazar; yolu döner.
+
+    Dosya müşteri verisi içerir (rapor ve klasör adları); kayıt klasöründe
+    kalır, başka yere kopyalanmaz. Parola ya da kullanıcı adı içermez.
+    """
+    cesit_adi = _CESIT_ADI
+
+    def h(metin: str) -> str:
+        return (metin or "").replace("|", "\\|").replace("\n", " ")
+
+    satirlar = [
+        "# Değişenler",
+        "",
+        "Eşik: **%s** ve sonrası (kaynak sistemdeki son değişim tarihi)."
+        % tarih_yaz(since_ms),
+        "",
+        fark_ozeti(sec) + ".",
+        "",
+        "«hedefte elle silin»: kaynakta silinmiş, Geri Dönüşüm Kutusu'nda "
+        "duruyor. Kutu boşaltıldıysa silinen nesne bu listede GÖRÜNMEZ.",
+        "",
+        "«kapsam dışı»: değişmiş ama bu koşuda taşınmayacak (sistem klasöründe, "
+        "seçilen kapsamın dışında ya da bağlantı — bağlantılar taşınmaz, hedefte "
+        "elle güncellenir).",
+        "",
+        "| Son değişim | Plan | Çeşit | Tür | Ad | Klasör |",
+        "|---|---|---|---|---|---|",
+    ]
+    for d in sorted(sec.degisenler, key=lambda x: (x.yol, x.cesit, x.ad)):
+        satirlar.append("| %s | %s | %s | %s | %s | %s |" % (
+            tarih_yaz(d.zaman_ms),
+            "hedefte elle silin" if d.cesit == "silinen"
+            else ("taşınacak" if d.planda else "kapsam dışı"),
+            cesit_adi.get(d.cesit, d.cesit),
+            h(d.tur), h(d.ad), h(d.yol) or "—"))
+    os.makedirs(workdir, exist_ok=True)
+    yol = os.path.join(workdir, FARK_RAPORU)
+    lcm_run.atomik_yaz(yol, lambda f: f.write("\n".join(satirlar) + "\n"))
+    return yol
+
+
+def fark_klasoru(workdir: str, baslangic_ms: int) -> str:
+    """Bu fark koşusunun KENDİ kayıt klasörü: `<kayıt>/fark-YYYYAAGG-SSDDSS`.
+
+    Asıl göçün kaydıyla aynı klasöre yazılamaz: durum kaydı iş dosya adına
+    göre tutulur, aynı adlı iş "daha önce taşındı" diye ATLANIR ve asıl
+    göçün `NN.result` kayıtları ezilirdi.
+    """
+    an = datetime.datetime.fromtimestamp(baslangic_ms / 1000)
+    return os.path.join(workdir, "fark-" + an.strftime("%Y%m%d-%H%M%S"))
+
+
+def fark_kaydi_yaz(workdir: str, kaynak: str, hedef: str,
+                   baslangic_ms: int) -> None:
+    """Başarıyla biten fark koşusunun BAŞLANGIÇ anını kayıt klasörüne yazar.
+
+    Bir sonraki koşunun eşik önerisi buradan çıkar (`fark_onerisi`). Yalnız
+    sunucu adları yazılır; kullanıcı adı ve parola ASLA.
+    """
+    veri = {"kaynak": _cms_adresi(kaynak), "hedef": _cms_adresi(hedef),
+            "son_baslangic_ms": int(baslangic_ms),
+            "son_baslangic": tarih_yaz(baslangic_ms),
+            "guncellendi": time.strftime("%Y-%m-%d %H:%M:%S")}
+    os.makedirs(workdir, exist_ok=True)
+    lcm_run.atomik_yaz(
+        os.path.join(workdir, FARK_KAYDI),
+        lambda f: json.dump(veri, f, ensure_ascii=False, indent=2))
+
+
+def fark_onerisi(workdir: str, kaynak: str, hedef: str) -> Optional[int]:
+    """Bir sonraki koşu için eşik önerisi (epoch ms) ya da `None`.
+
+    Öneri = son başarılı koşunun başlangıcı − `FARK_PAYI_MS`. Kayıt yoksa,
+    okunamıyorsa ya da BAŞKA bir kaynak/hedef için tutulmuşsa `None`: yanlış
+    sistemin tarihiyle başlamak değişiklik kaçırmak demektir.
+    """
+    try:
+        with open(os.path.join(workdir, FARK_KAYDI), encoding="utf-8") as f:
+            veri = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(veri, dict):
+        return None
+    if (veri.get("kaynak") != _cms_adresi(kaynak)
+            or veri.get("hedef") != _cms_adresi(hedef)):
+        return None
+    bas = veri.get("son_baslangic_ms")
+    if not isinstance(bas, int) or bas <= 0:
+        return None
+    return bas - FARK_PAYI_MS
+
+
+def fark_ilk_onerisi(workdir: str) -> Optional[int]:
+    """İLK fark koşusu için eşik önerisi: kayıt klasöründeki en eski iş
+    kaydının zamanı − `FARK_PAYI_MS`; kayıt yoksa `None`.
+
+    Önceki fark koşusu yokken tarih alanı rastgele bir varsayılanda
+    unutulursa tam göç ile o tarih arasındaki değişiklikler sessizce kaçar.
+    Tam göç işlerini sırayla yazdığı için en eski iş kaydı göçün başlangıcına
+    en yakın kanıttır. Yalnız ÖNERİDİR: göç bu klasöre birkaç oturumda
+    yazıldıysa ya da iş kayıtları yeniden yazıldıysa gerçek başlangıç daha
+    eski olabilir; arayüz ilk koşuda tarihi kullanıcıya onaylatır.
+
+    Fark koşularının kendi `fark-…` klasörlerine bakılmaz.
+    """
+    en_eski = None
+    for alt in LOG_KLASORLERI:
+        klasor = os.path.join(workdir, alt)
+        try:
+            adlar = os.listdir(klasor)
+        except OSError:
+            continue
+        for ad in adlar:
+            try:
+                zaman = os.path.getmtime(os.path.join(klasor, ad))
+            except OSError:
+                continue
+            if en_eski is None or zaman < en_eski:
+                en_eski = zaman
+    if en_eski is None:
+        return None
+    return int(en_eski * 1000) - FARK_PAYI_MS
+
+
+def fark_bos_kosu(workdir: str, kaynak: str, hedef: str, baslangic_ms: int,
+                  kaydet: bool = True) -> None:
+    """Eşikten sonra HİÇBİR ŞEY değişmemişse çağrılır: taşınacak iş yoktur
+    ama koşu başarılıdır, son-koşu kaydı ilerler. Yalnız plan gösteriliyorsa
+    (`kaydet=False`) ya da kayıt klasörü verilmemişse dokunulmaz."""
+    if kaydet and workdir:
+        fark_kaydi_yaz(workdir, kaynak, hedef, baslangic_ms)
+
+
+def plandan_cikarildi(planlanan: list, onaylanan: list) -> bool:
+    """Kullanıcı plan ekranında en az bir işi çıkardı mı (dosyası olan
+    paketler sayılır; bilgi satırları sayılmaz)."""
+    return (sum(1 for p in planlanan if p.filename)
+            > sum(1 for p in onaylanan if p.filename))
+
+
+def fark_tamamlandi(res: "MigResult") -> bool:
+    """Koşu, son-koşu kaydını ilerletecek kadar TAM bitti mi?
+
+    Hata alan, yarıda kalan ya da üst klasörü yüzünden atlanan tek bir iş
+    varsa hayır: kayıt ilerlerse bir sonraki koşu o aralığa hiç bakmaz.
+    "kismi" kabul edilir — o durum yalnız kullanıcı/grup gibi engelleyici
+    olmayan nesneler düştüğünde verilir (bkz. `cms_restore.is_sonucu`).
+    """
+    isler = [p for p in res.packages
+             if p.kind not in ("atlanan", "koksuz_bilgi")]
+    return all(p.status in ("tamam", "kismi") for p in isler)
+
+
+def kapsam_genislet(secili: list, listede: list, folders: list,
+                    log: Optional[Callable[[str], None]] = None) -> tuple:
+    """Seçime, seçilen klasörlerin LİSTEDE GÖRÜNMEYEN alt klasörlerini ekler.
+
+    Arayüzün 2. adımındaki klasör listesi yalnız WebI raporu olan klasörleri
+    gösterir. Altında yalnız Excel/PDF/yayın duran klasör listede yoktur,
+    seçilemez ve plan tam yol eşleşmesi aradığı için içeriği dışarıda kalır.
+
+    Kural: listede görünmeyen klasör, listede görünen EN YAKIN atası
+    seçiliyse kapsama girer. Kullanıcının bilerek işaretini kaldırdığı
+    klasörün altı böylece dışarıda kalmaya devam eder.
+
+    `(yollar, eklenen)` döner; seçim boşsa (= hepsi) `([], [])`.
+    `log` verilirse eklenen klasörler kayda yazılır (sessiz kapsam
+    değişikliği olmasın).
+    """
+    if not secili:
+        return [], []
+    sec, gorunen = set(secili), set(listede)
+    eklenen: list = []
+    for f in folders:
+        if f.path in gorunen or f.path in sec:
+            continue
+        yol = f.path
+        while "/" in yol:
+            yol = yol.rsplit("/", 1)[0]
+            if yol in gorunen:
+                if yol in sec:
+                    eklenen.append(f.path)
+                break
+    if eklenen and log:
+        log("Seçtiğiniz klasörlerin altındaki %d klasör listede görünmüyordu "
+            "(içinde WebI raporu yok); kapsama alındı:" % len(eklenen))
+        for yol in eklenen[:20]:
+            log("   + " + yol)
+        if len(eklenen) > 20:
+            log("   … %d klasör daha" % (len(eklenen) - 20))
+    return list(secili) + eklenen, eklenen
 
 
 # ------------------------------------------------------------- çalıştırma

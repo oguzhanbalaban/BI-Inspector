@@ -5,4 +5,4 @@ arşivlerini çözümleyip kullanılan universe, dimension ve measure nesnelerin
 tablolar hâlinde gösterir.
 """
 
-__version__ = "2.6.0"
+__version__ = "2.7.0"
