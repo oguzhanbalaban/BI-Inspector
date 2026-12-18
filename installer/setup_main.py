@@ -1,8 +1,8 @@
-"""WebiRaporAnaliz kurulum programı — tek dosyalık `Kurulum.exe`.
+"""BI-Inspector kurulum programı — tek dosyalık `Kurulum.exe`.
 
 NEDEN AYRI BİR KURULUM PROGRAMI?
 
-Klasör (onedir) sürümünde `WebiRaporAnaliz.exe` yanındaki `_internal`
+Klasör (onedir) sürümünde `BI-Inspector.exe` yanındaki `_internal`
 klasörü olmadan çalışmaz; kullanıcı yalnız exe'yi kopyalayınca
 "Failed to load Python DLL" alır. Tek dosya (onefile) sürümü bu sorunu
 çözer ama HER AÇILIŞTA kendini `%TEMP%\\_MEIxxxxx` altına açar ve
@@ -32,8 +32,12 @@ import tkinter as tk
 import zipfile
 from tkinter import filedialog, messagebox, ttk
 
-APP_NAME = "WebiRaporAnaliz"
-APP_TITLE = "WebI Rapor Analiz"
+APP_NAME = "BI-Inspector"
+APP_TITLE = "BI-Inspector"
+#: Uygulamanın ÖNCEKİ adları. Bu adlarla kurulmuş sürüm yeni kurulumda
+#: kaldırılır: yerinde bırakılırsa masaüstünde iki uygulama olur ve hangisinin
+#: güncel olduğu anlaşılmaz.
+ESKI_ADLAR = ("WebiRaporAnaliz",)
 PAYLOAD = "payload.zip"
 
 #: Kurulumun varsayılan hedefi. Program Files DEĞİL — oraya yazmak yönetici
@@ -51,8 +55,18 @@ def resource(name: str) -> str:
 
 
 def installed_at(target: str) -> bool:
-    """`target` gerçekten bizim kurulumumuz mu?"""
+    """`target` gerçekten bizim (GÜNCEL adlı) kurulumumuz mu?"""
     return os.path.exists(os.path.join(target, f"{APP_NAME}.exe"))
+
+
+def bizim_kurulum(target: str) -> bool:
+    """`target` bu uygulamanın — güncel ya da eski adlı — kurulumu mu?
+
+    Bir klasör ancak içinde uygulamanın exe'si varsa silinir; yalnız ADI
+    tutan bir klasör (kullanıcının kendi dosyaları olabilir) silinmez.
+    """
+    return any(os.path.isfile(os.path.join(target, ad + ".exe"))
+               for ad in (APP_NAME,) + ESKI_ADLAR)
 
 
 def find_existing() -> str:
@@ -69,16 +83,80 @@ def find_existing() -> str:
         link = os.path.join(folder, f"{APP_NAME}.lnk")
         if not os.path.exists(link):
             continue
-        ps = (f"$ws = New-Object -ComObject WScript.Shell; "
-              f"$ws.CreateShortcut('{link}').TargetPath")
-        res = _run_hidden(["powershell", "-NoProfile", "-ExecutionPolicy",
-                           "Bypass", "-Command", ps])
-        tgt = (res.stdout or "").strip()
+        tgt = kisayol_hedefi(link)
         if tgt:
             folder_of = os.path.dirname(tgt)
             if installed_at(folder_of):
                 return folder_of
     return ""
+
+
+def kisayol_hedefi(link: str) -> str:
+    """Bir `.lnk` kısayolunun gösterdiği dosya; çözülemezse boş dize."""
+    ps = (f"$ws = New-Object -ComObject WScript.Shell; "
+          f"$ws.CreateShortcut('{link}').TargetPath")
+    res = _run_hidden(["powershell", "-NoProfile", "-ExecutionPolicy",
+                       "Bypass", "-Command", ps])
+    return (res.stdout or "").strip()
+
+
+def _kisayol_klasorleri() -> list[str]:
+    return [os.path.join(os.path.expanduser("~"), "Desktop"),
+            os.path.join(os.environ.get("APPDATA", ""), "Microsoft",
+                         "Windows", "Start Menu", "Programs")]
+
+
+def _ayni_klasor(a: str, b: str) -> bool:
+    duz = lambda p: os.path.normcase(os.path.abspath(p)).rstrip("\\/")  # noqa: E731
+    return bool(a) and bool(b) and duz(a) == duz(b)
+
+
+def eski_kurulumlari_kaldir(kokler=None, kisayol_klasorleri=None,
+                            durdur=None, hedef_coz=None,
+                            koru: str = "") -> list[str]:
+    """ESKİ ADLI kurulumu ve kısayollarını kaldırır; silinen yolları döndürür.
+
+    Bakılan yerler: varsayılan kurulum kökü ve eski kısayolların gösterdiği
+    klasör (kullanıcı başka yere kurmuş olabilir). Klasör yalnız
+    `bizim_kurulum` doğrularsa silinir. `koru` yeni kurulumun yapıldığı
+    klasördür ve ASLA silinmez (kullanıcı yeni sürümü eski klasörün içine
+    kurmuş olabilir). Öteki parametreler test içindir; verilmezse gerçek
+    konumlar kullanılır.
+    """
+    kokler = kokler if kokler is not None else [os.path.dirname(DEFAULT_TARGET)]
+    klasorler = (kisayol_klasorleri if kisayol_klasorleri is not None
+                 else _kisayol_klasorleri())
+    durdur = durdur or (lambda ad: _run_hidden(
+        ["taskkill", "/f", "/im", ad + ".exe"]))
+    hedef_coz = hedef_coz or kisayol_hedefi
+    silinen: list[str] = []
+    for ad in ESKI_ADLAR:
+        kisayollar = [os.path.join(k, ad + ".lnk") for k in klasorler if k]
+        kisayollar = [k for k in kisayollar if os.path.isfile(k)]
+        adaylar = [os.path.join(kok, ad) for kok in kokler]
+        for kisayol in kisayollar:
+            hedef = hedef_coz(kisayol)
+            if hedef:
+                adaylar.append(os.path.dirname(hedef))
+        kurulumlar = []
+        for aday in adaylar:
+            if aday not in kurulumlar and os.path.isdir(aday) \
+                    and bizim_kurulum(aday) and not _ayni_klasor(aday, koru):
+                kurulumlar.append(aday)
+        if not kurulumlar and not kisayollar:
+            continue
+        durdur(ad)                      # dosyalar kilitli kalmasın
+        for klasor in kurulumlar:
+            shutil.rmtree(klasor, ignore_errors=True)
+            if not os.path.exists(klasor):
+                silinen.append(klasor)
+        for kisayol in kisayollar:
+            try:
+                os.remove(kisayol)
+                silinen.append(kisayol)
+            except OSError:
+                pass                    # kısayol kalırsa kurulum yine geçerli
+    return silinen
 
 
 def installed_version(target: str) -> str:
@@ -116,7 +194,7 @@ def install(target: str, progress=None) -> None:
     stop_running_app()
 
     if os.path.isdir(target):
-        if os.path.exists(os.path.join(target, f"{APP_NAME}.exe")):
+        if bizim_kurulum(target):
             if progress:
                 progress(0, 1, "Önceki sürüm kaldırılıyor…")
             shutil.rmtree(target, ignore_errors=True)
@@ -131,7 +209,7 @@ def install(target: str, progress=None) -> None:
         names = z.namelist()
         total = len(names)
         for i, member in enumerate(names, 1):
-            # Arşivin kökündeki "WebiRaporAnaliz/" önekini at: dosyalar
+            # Arşivin kökündeki "BI-Inspector/" önekini at: dosyalar
             # doğrudan hedefe açılsın, iç içe klasör oluşmasın.
             z.extract(member, target)
             if progress and (i % 40 == 0 or i == total):
@@ -150,7 +228,7 @@ def install(target: str, progress=None) -> None:
 
 
 def _flatten(target: str) -> None:
-    """ZIP kökündeki tek `WebiRaporAnaliz/` klasörünü bir seviye yukarı taşır."""
+    """ZIP kökündeki tek `BI-Inspector/` klasörünü bir seviye yukarı taşır."""
     inner = os.path.join(target, APP_NAME)
     if not os.path.isdir(inner):
         return
@@ -298,6 +376,7 @@ class SetupWindow(tk.Tk):
                                        self.v_status.set(msg)))
 
             install(target, progress)
+            eski_kurulumlari_kaldir(koru=target)
             self.after(0, lambda: self.v_status.set("Kısayollar oluşturuluyor…"))
             links = make_shortcuts(target)
             write_uninstaller(target)
@@ -340,6 +419,7 @@ def main() -> int:
                 target = sys.argv[i + 2]
         try:
             install(target)
+            eski_kurulumlari_kaldir(koru=target)
             make_shortcuts(target)
             write_uninstaller(target)
             print(f"Kuruldu/guncellendi: {target}")

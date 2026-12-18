@@ -16,7 +16,7 @@ klasör için ayrı LCMBIAR"* → **İndir**. Klasör seçmezsen tüm CMS taran�
 **Konsoldan** (uzun göçlerde daha iyi — oturum kapanmaz, çıktı dosyaya gider):
 
 ```
-WebiRaporAnaliz.exe cms-goc --cms SUNUCU:6400 --kullanici Administrator ^
+BI-Inspector.exe cms-goc --cms SUNUCU:6400 --kullanici Administrator ^
     --cikti D:\goc --parca 200
 ```
 

@@ -262,6 +262,10 @@ class MainWindow(Shell):
         self._act(m, t("menu.settings.unimap"), self.open_unimap)
         self._act(m, t("menu.settings.env"), self.show_env_info)
 
+        # --------------------------------------------------------- Yardım
+        m = bar.addMenu(t("menu.help"))
+        self._act(m, t("menu.help.about"), self.show_about)
+
     def _act(self, menu: QMenu, text: str, slot: Callable,
              shortcut: str = "") -> QAction:
         a = QAction(text, self)
@@ -1001,6 +1005,12 @@ class MainWindow(Shell):
         dlg.info(self, f"LCM CLI: {'✓' if lcm_ok else '✗'}\n{lcm_msg}\n\n"
                        f"BOE SDK: {'✓' if sdk_ok else '✗'}\n{sdk_msg}",
                  t("menu.settings.env"))
+
+    def show_about(self):
+        """Uygulamanın adı, sürümü, geliştireni ve iletişim bilgisi."""
+        from .. import kimlik
+        dlg.info(self, "\n".join(kimlik.hakkinda_satirlari()),
+                 t("menu.help.about"))
 
     # =============================================================== kapanış
     def closeEvent(self, event):

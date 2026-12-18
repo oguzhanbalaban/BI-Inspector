@@ -8,7 +8,7 @@ bulunur (yalnızca şifreli DP_DSL'de). Bu modül iki şey sağlar:
 2. ELLE BESLEME: Hiçbir arşivde çözülemeyen universe'ler için kullanıcı, CMC'de
    CUID'i bulup dosyaya adı bir kez ekler — kalıcı olarak çözülür.
 
-Dosya konumu: %APPDATA%/WebiRaporAnaliz/universe_map.json
+Dosya konumu: %APPDATA%/<kimlik.VERI_KLASORU>/universe_map.json
 Biçim: { "<CUID>": "<universe adı>", ... }
 
 WEBI_INSPECTOR_NO_UNIMAP=1 ortam değişkeni, testlerin deterministik kalması
@@ -20,10 +20,12 @@ from __future__ import annotations
 import json
 import os
 
+from ..kimlik import VERI_KLASORU
+
 
 def _map_path() -> str:
     base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(base, "WebiRaporAnaliz", "universe_map.json")
+    return os.path.join(base, VERI_KLASORU, "universe_map.json")
 
 
 def _disabled() -> bool:

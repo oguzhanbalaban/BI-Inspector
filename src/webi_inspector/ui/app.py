@@ -1,4 +1,4 @@
-"""WebI Rapor Analiz — Tkinter masaüstü arayüzü.
+"""BI-Inspector — Tkinter masaüstü arayüzü.
 
 Bir .wid dosyası, .wid içeren bir klasör ya da .biar/.lcmbiar seçtirir;
 raporlardaki tüm universe nesnelerini (dimension/measure) tablolar hâlinde

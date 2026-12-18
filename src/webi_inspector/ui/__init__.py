@@ -1,4 +1,4 @@
-"""WebI Rapor Analiz — kullanıcı arayüzü paketi."""
+"""BI-Inspector — kullanıcı arayüzü paketi."""
 
 from .app import main
 

@@ -650,7 +650,7 @@ def cmd_cms_geri(a) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="webi_inspector.cli",
-        description="WebI Rapor Analiz — komut satırı kipi (arayüz gerekmez)")
+        description="BI-Inspector — komut satırı kipi (arayüz gerekmez)")
     p.add_argument("--sessiz", action="store_true", help="ekrana yazma, yalnız çıkış kodu")
     alt = p.add_subparsers(dest="komut", required=True)
 

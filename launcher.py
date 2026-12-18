@@ -16,6 +16,9 @@ if os.path.isdir(_src) and _src not in sys.path:
 
 def _log_path() -> str:
     base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    # Klasör adı BİLEREK eski adda (bkz. webi_inspector/kimlik.py): ayarlar
+    # da orada durur. Paket içe aktarılamıyor olabilir; bu yüzden sabit
+    # buraya elle yazıldı.
     return os.path.join(base, "WebiRaporAnaliz", "son_hata.log")
 
 
@@ -43,7 +46,7 @@ def _report_startup_failure(text: str) -> None:
         root = tk.Tk()
         root.withdraw()
         messagebox.showerror(
-            "WebI Rapor Analiz — başlatılamadı",
+            "BI-Inspector — başlatılamadı",
             f"Uygulama açılırken hata oluştu:\n\n{text.strip().splitlines()[-1]}"
             f"\n\nAyrıntılı kayıt:\n{path}",
         )

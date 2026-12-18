@@ -1,6 +1,6 @@
 # Uygulama açılmıyorsa — çalıştırma seçenekleri
 
-`dist\WebiRaporAnaliz-tekdosya.exe` açılmıyorsa (**"Access is denied"** / sessizce
+`dist\BI-Inspector-tekdosya.exe` açılmıyorsa (**"Access is denied"** / sessizce
 kapanma), sorun büyük olasılıkla **Symantec Endpoint Protection**'dır.
 
 **Neden:** Tek dosyalık (onefile) PyInstaller exe'si, çalışırken kendini
@@ -26,14 +26,14 @@ Antivirüs için görünmez. Gerekirse eksik `openpyxl` paketini kendi kurar.
 
 ### Klasör sürümü
 
-    dist\WebiRaporAnaliz\WebiRaporAnaliz.exe
+    dist\BI-Inspector\BI-Inspector.exe
 
 Kendini temp'e açmaz (tüm DLL'ler `_internal` klasöründe hazır durur),
 bu yüzden yukarıdaki hata oluşmaz.
 
 ## Önce şunu kontrol edin: exe'yi tek başına mı kopyaladınız?
 
-En sık karşılaşılan hata bu. Klasör sürümünde `WebiRaporAnaliz.exe`
+En sık karşılaşılan hata bu. Klasör sürümünde `BI-Inspector.exe`
 **tek başına taşınamaz** — yanındaki `_internal` klasörüne (içinde
 `python313.dll` dahil ~1071 dosya) ihtiyacı vardır. Yalnız exe kopyalanırsa:
 
@@ -43,7 +43,7 @@ En sık karşılaşılan hata bu. Klasör sürümünde `WebiRaporAnaliz.exe`
 Yoldaki `_internal`'in **exe'nin bulunduğu klasörün altında** aranmasına
 dikkat edin; oradan hangi klasörün kopyalandığı anlaşılır.
 
-**Çözüm:** `WebiRaporAnaliz-klasor-surumu.zip` dosyasını hedef makineye
+**Çözüm:** `BI-Inspector-klasor-surumu.zip` dosyasını hedef makineye
 kopyalayıp orada açın. Tek dosya taşındığı için bölünmesi mümkün değildir.
 
 Bu hata PyInstaller'ın açılış yükleyicisinde, uygulamanın kendi kodu
@@ -59,8 +59,8 @@ deneyip sebebi söyler. Hiçbir şeyi değiştirmez.
 
 ## Seçenek 1 — Klasör sürümü (önerilen, AV dostu)
 
-    dist\WebiRaporAnaliz\WebiRaporAnaliz.exe
-    dist\WebiRaporAnaliz-klasor-surumu.zip   ← taşımak için bunu kullanın
+    dist\BI-Inspector\BI-Inspector.exe
+    dist\BI-Inspector-klasor-surumu.zip   ← taşımak için bunu kullanın
 
 Kendini temp'e açmaz; dosyalar zaten klasörde durur. SEP heuristiğini
 tetikleme olasılığı çok daha düşüktür. Klasörün tamamını taşıyın (~75 MB).
@@ -91,11 +91,11 @@ exe'nin hiç başlatılamamasıdır (aşağıdaki antivirüs maddelerine bakın)
 Kurumsal SEP konsolundan **hash tabanlı istisna** eklenmesini isteyin.
 Talep için gereken bilgi:
 
-    Dosya : WebiRaporAnaliz.exe
-    Yol   : <proje>\dist\WebiRaporAnaliz\WebiRaporAnaliz.exe
+    Dosya : BI-Inspector.exe
+    Yol   : <proje>\dist\BI-Inspector\BI-Inspector.exe
     SHA256: (aşağıdaki komutla alın)
 
-    Get-FileHash "dist\WebiRaporAnaliz\WebiRaporAnaliz.exe" -Algorithm SHA256
+    Get-FileHash "dist\BI-Inspector\BI-Inspector.exe" -Algorithm SHA256
 
 Not: Uygulama her derlemede yeniden oluştuğu için hash değişir; kalıcı çözüm
 istiyorsanız IT'den **klasör bazlı** istisna (proje klasörü) isteyin.
@@ -105,4 +105,4 @@ istiyorsanız IT'den **klasör bazlı** istisna (proje klasörü) isteyin.
 Kurumunuzun kod imzalama sertifikası varsa exe imzalanabilir; imzalı
 uygulamalar AV tarafından çok daha az engellenir.
 
-    signtool sign /f sertifika.pfx /p <parola> /fd SHA256 dist\WebiRaporAnaliz\WebiRaporAnaliz.exe
+    signtool sign /f sertifika.pfx /p <parola> /fd SHA256 dist\BI-Inspector\BI-Inspector.exe

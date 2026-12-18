@@ -20,12 +20,14 @@ from __future__ import annotations
 import os
 import sys
 
+from .kimlik import VERI_KLASORU
+
 CLASSIC_FLAGS = ("--klasik", "--classic", "--tk")
 
 
 def _log_dir() -> str:
     base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(base, "WebiRaporAnaliz")
+    return os.path.join(base, VERI_KLASORU)
 
 
 def _note(text: str) -> None:

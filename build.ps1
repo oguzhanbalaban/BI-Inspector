@@ -5,18 +5,18 @@
 #   > .\build.ps1 -Mode both         # hepsi
 #
 # Bütün çıktılar TEK klasörde toplanır:
-#   dist\WebiRaporAnaliz-Kurulum.exe           ← BAŞKA MAKİNEYE BUNU GÖTÜRÜN
-#   dist\WebiRaporAnaliz\WebiRaporAnaliz.exe   ← burada çalıştırmak için
-#   dist\WebiRaporAnaliz-klasor-surumu.zip     ← kurulum istemeyenler için
-#   dist\WebiRaporAnaliz-tekdosya.exe          ← yalnız -Mode onefile/both ile
+#   dist\BI-Inspector-Kurulum.exe           ← BAŞKA MAKİNEYE BUNU GÖTÜRÜN
+#   dist\BI-Inspector\BI-Inspector.exe   ← burada çalıştırmak için
+#   dist\BI-Inspector-klasor-surumu.zip     ← kurulum istemeyenler için
+#   dist\BI-Inspector-tekdosya.exe          ← yalnız -Mode onefile/both ile
 #
 # Not: PyInstaller ve javac ilerleme çıktısını stderr'e yazar. PowerShell 5.1'de
 # bu, ErrorActionPreference='Stop' ile birleşince derlemeyi yarıda keser; bu
 # yüzden yerel komutlar sırasında 'Continue' kullanıp $LASTEXITCODE'u elle
 # kontrol ediyoruz.
 param(
-    # onedir : dist\WebiRaporAnaliz\WebiRaporAnaliz.exe   (varsayilan, AV dostu)
-    # onefile: dist\WebiRaporAnaliz-tekdosya.exe          (Symantec engelleyebilir)
+    # onedir : dist\BI-Inspector\BI-Inspector.exe   (varsayilan, AV dostu)
+    # onefile: dist\BI-Inspector-tekdosya.exe          (Symantec engelleyebilir)
     # both   : ikisi birden
     [ValidateSet("onedir", "onefile", "both")][string]$Mode = "onedir",
     # Kurulum paketi ~15 sn ek sürer; hızlı denemelerde atlamak için
@@ -30,7 +30,10 @@ $ErrorActionPreference = "Continue"
 # (Once onedir dist_onedir\ altina yaziliyordu; iki ayri klasorde iki ayri exe
 #  olmasi karisikliga yol aciyordu. Eski duzenin kalintilarini temizle.)
 Remove-Item "dist_onedir" -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item "dist\WebiRaporAnaliz.exe" -Force -ErrorAction SilentlyContinue
+Remove-Item "dist\BI-Inspector.exe" -Force -ErrorAction SilentlyContinue
+# Uygulamanin ESKI adiyla uretilmis ciktilar (WebiRaporAnaliz*): yanlislikla
+# eski exe dagitilmasin diye silinir. Hepsi derleme ciktisidir, yeniden uretilir.
+Remove-Item "dist\WebiRaporAnaliz*" -Recurse -Force -ErrorAction SilentlyContinue
 
 # --- PyInstaller kurulu mu? (yoksa "No module named PyInstaller" ile patlardi) ---
 & python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('PyInstaller') else 1)"
@@ -120,6 +123,11 @@ $common = @(
     "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--paths", "src",
     "--collect-submodules", "webi_inspector", "--hidden-import", "openpyxl"
 )
+# Exe'nin dosya ozellikleri (ad, surum, yazar, telif) - tek kaynak: kimlik.py
+& python installer\surum_bilgisi.py "build\surum-bilgisi.txt" "BI-Inspector" "BI-Inspector.exe"
+if ($LASTEXITCODE -ne 0) { Write-Host "HATA: surum bilgisi uretilemedi." -ForegroundColor Red; exit 1 }
+# MUTLAK yol: --specpath verildiginde goreli yollar ona gore cozulur.
+$common += @("--version-file", (Resolve-Path "build\surum-bilgisi.txt").Path)
 
 # Kullanilmayan agir paketleri DISLA.
 #
@@ -185,7 +193,7 @@ if (Test-Path "$uniOut\UniverseReader.class") {
 $built = @()
 
 function Stop-RunningApp {
-    Get-Process WebiRaporAnaliz -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process BI-Inspector -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Milliseconds 400
 }
 
@@ -195,14 +203,14 @@ function Stop-RunningApp {
 if ($Mode -eq "both" -or $Mode -eq "onedir") {
     Write-Host "Klasor surumu (onedir) derleniyor..." -ForegroundColor Cyan
     Stop-RunningApp
-    Remove-Item "dist\WebiRaporAnaliz" -Recurse -Force -ErrorAction SilentlyContinue
-    & python @common --name WebiRaporAnaliz --onedir `
+    Remove-Item "dist\BI-Inspector" -Recurse -Force -ErrorAction SilentlyContinue
+    & python @common --name BI-Inspector --onedir `
         --distpath dist --workpath build\onedir --specpath build\onedir launcher.py
     if ($LASTEXITCODE -ne 0) {
         Write-Host "`nDERLEME BASARISIZ - onedir (exit $LASTEXITCODE)" -ForegroundColor Red
         exit 1
     }
-    $onedirExe = "dist\WebiRaporAnaliz\WebiRaporAnaliz.exe"
+    $onedirExe = "dist\BI-Inspector\BI-Inspector.exe"
     if (-not (Test-Path $onedirExe)) {
         Write-Host "`nDERLEME BASARISIZ: onedir exe olusmadi" -ForegroundColor Red
         exit 1
@@ -214,12 +222,12 @@ if ($Mode -eq "both" -or $Mode -eq "onedir") {
     # "Failed to load Python DLL ...\_internal\python313.dll" der ve durur;
     # bu hata bizim kodumuzdan ONCE olustugu icin uygulama icinde yakalanamaz.
     # Tek caresi tasimayi hatasiz kilmak: her sey tek ZIP'te gitsin.
-    Copy-Item "Tanila.ps1" "dist\WebiRaporAnaliz\" -Force -ErrorAction SilentlyContinue
+    Copy-Item "Tanila.ps1" "dist\BI-Inspector\" -Force -ErrorAction SilentlyContinue
     $oku = @"
-WebiRaporAnaliz - klasor surumu
+BI-Inspector - klasor surumu
 ================================
 
-ONEMLI: WebiRaporAnaliz.exe TEK BASINA KOPYALANMAZ.
+ONEMLI: BI-Inspector.exe TEK BASINA KOPYALANMAZ.
 
 Bu exe'nin calismak icin yanindaki _internal klasorune ihtiyaci var
 (icinde python313.dll dahil ~1071 dosya). Yalnizca exe'yi baska bir yere
@@ -230,23 +238,23 @@ kopyalarsaniz su hatayi alirsiniz:
 
 DOGRU TASIMA
   Bu klasorun TAMAMINI kopyalayin, ya da
-  WebiRaporAnaliz-klasor-surumu.zip dosyasini hedef makinede acin.
+  BI-Inspector-klasor-surumu.zip dosyasini hedef makinede acin.
 
 CALISTIRMA
-  Klasordeki WebiRaporAnaliz.exe dosyasina cift tiklayin.
+  Klasordeki BI-Inspector.exe dosyasina cift tiklayin.
 
 SORUN CIKARSA
   Tanila.ps1 dosyasina sag tiklayip "Run with PowerShell" secin;
   sebebi soyler. Acilis hatalari ayrica su dosyaya yazilir:
   %APPDATA%\WebiRaporAnaliz\son_hata.log
 "@
-    $oku | Out-File "dist\WebiRaporAnaliz\OKU-BENI.txt" -Encoding utf8
+    $oku | Out-File "dist\BI-Inspector\OKU-BENI.txt" -Encoding utf8
 
     # Tasima icin tek dosya: ZIP
     Write-Host "ZIP paketleniyor..." -ForegroundColor Cyan
-    $zip = "dist\WebiRaporAnaliz-klasor-surumu.zip"
+    $zip = "dist\BI-Inspector-klasor-surumu.zip"
     Remove-Item $zip -Force -ErrorAction SilentlyContinue
-    Compress-Archive -Path "dist\WebiRaporAnaliz" -DestinationPath $zip -CompressionLevel Optimal
+    Compress-Archive -Path "dist\BI-Inspector" -DestinationPath $zip -CompressionLevel Optimal
     if (Test-Path $zip) { $built += $zip }
 
     # Kurulum paketi: tek dosya tasinir, gercek bir klasore kurar.
@@ -254,7 +262,7 @@ SORUN CIKARSA
     if (-not $SkipInstaller) {
         Write-Host "Kurulum paketi uretiliyor..." -ForegroundColor Cyan
         & "$here\installer\build_installer.ps1"
-        $setup = "dist\WebiRaporAnaliz-Kurulum.exe"
+        $setup = "dist\BI-Inspector-Kurulum.exe"
         if (Test-Path $setup) { $built += $setup }
         else { Write-Host "UYARI: kurulum paketi uretilemedi." -ForegroundColor Yellow }
     }
@@ -265,14 +273,14 @@ SORUN CIKARSA
 if ($Mode -eq "both" -or $Mode -eq "onefile") {
     Write-Host "Tek dosya surumu (onefile) derleniyor..." -ForegroundColor Cyan
     Stop-RunningApp
-    Remove-Item "dist\WebiRaporAnaliz-tekdosya.exe" -Force -ErrorAction SilentlyContinue
-    & python @common --name WebiRaporAnaliz-tekdosya --onefile `
+    Remove-Item "dist\BI-Inspector-tekdosya.exe" -Force -ErrorAction SilentlyContinue
+    & python @common --name BI-Inspector-tekdosya --onefile `
         --distpath dist --workpath build\onefile --specpath build\onefile launcher.py
     if ($LASTEXITCODE -ne 0) {
         Write-Host "`nDERLEME BASARISIZ - onefile (exit $LASTEXITCODE)" -ForegroundColor Red
         exit 1
     }
-    $onefileExe = "dist\WebiRaporAnaliz-tekdosya.exe"
+    $onefileExe = "dist\BI-Inspector-tekdosya.exe"
     if (-not (Test-Path $onefileExe)) {
         Write-Host "`nDERLEME BASARISIZ: onefile exe olusmadi" -ForegroundColor Red
         exit 1
@@ -301,6 +309,6 @@ if ($eksikYardimci.Count -gt 0) {
     Write-Host "Bu exe'yi Releases'e YAYIMLAMAYIN - eksik surum 'Latest' olur." -ForegroundColor Yellow
     Write-Host "===============================================================" -ForegroundColor Yellow
 }
-if ($built -contains "dist\WebiRaporAnaliz-Kurulum.exe") {
-    Write-Host "Baska makineye goturmek icin: dist\WebiRaporAnaliz-Kurulum.exe" -ForegroundColor DarkGray
+if ($built -contains "dist\BI-Inspector-Kurulum.exe") {
+    Write-Host "Baska makineye goturmek icin: dist\BI-Inspector-Kurulum.exe" -ForegroundColor DarkGray
 }

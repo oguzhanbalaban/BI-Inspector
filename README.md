@@ -1,6 +1,14 @@
 # BI-Inspector
 
-*(uygulama adı: WebI Rapor Analiz)*
+**Geliştiren:** Oguzhan Balaban · [LinkedIn](https://www.linkedin.com/in/balabanoguzhan/) · [ogzhnblbn41@gmail.com](mailto:ogzhnblbn41@gmail.com)
+
+> **English:** BI-Inspector is a Windows desktop tool for SAP BusinessObjects.
+> It parses Web Intelligence reports (`.wid`, `.biar`, `.lcmbiar`) into an
+> inventory of universes, queries and objects, shows lineage and impact
+> (which reports break if a table, column or object changes), and migrates
+> content between environments (BI 4.x → BI 2025) one folder at a time through
+> Promotion Management, with resume and a per-object failure report. The UI is
+> available in Turkish and English; this documentation is in Turkish.
 
 SAP BusinessObjects **Web Intelligence (.wid)** raporlarını çözümleyip her raporda
 kullanılan **universe**, **dimension** ve **measure** nesnelerini tablolar hâlinde
@@ -25,8 +33,8 @@ sayfasındadır. Python kurulu olmayan makinelerde de çalışır.
 
 | Dosya | Ne zaman |
 |-------|----------|
-| **`WebiRaporAnaliz-Kurulum.exe`** | **Normalde bunu indirin.** Kurar, Başlat menüsüne ve masaüstüne kısayol koyar. |
-| `WebiRaporAnaliz-klasor-surumu.zip` | Kurulum istemiyorsanız ya da kurumsal antivirüs (Symantec/SEP) kuruluma karışıyorsa. Zip'i bir klasöre açın, içindeki `WebiRaporAnaliz.exe`'ye çift tıklayın — klasörün tamamı bir arada durmalı. |
+| **`BI-Inspector-Kurulum.exe`** | **Normalde bunu indirin.** Kurar, Başlat menüsüne ve masaüstüne kısayol koyar. |
+| `BI-Inspector-klasor-surumu.zip` | Kurulum istemiyorsanız ya da kurumsal antivirüs (Symantec/SEP) kuruluma karışıyorsa. Zip'i bir klasöre açın, içindeki `BI-Inspector.exe`'ye çift tıklayın — klasörün tamamı bir arada durmalı. |
 
 Windows "bilinmeyen yayıncı" uyarısı verirse **Daha fazla bilgi → Yine de çalıştır**
 deyin (uygulama imzalı değildir). Açılmazsa: [CALISTIRMA.md](docs/CALISTIRMA.md).
@@ -113,10 +121,10 @@ Bütün çıktılar tek klasörde — `dist\` — toplanır:
 
 | Çıktı | Ne zaman |
 |-------|----------|
-| `dist\WebiRaporAnaliz-Kurulum.exe` | **Başka bir makineye götürüyorsanız bunu kullanın.** Tek dosya; çalıştırınca uygulamayı `%LOCALAPPDATA%\Programs\WebiRaporAnaliz` altına kurar, masaüstü ve Başlat menüsü kısayolu ekler, `Kaldir.cmd` bırakır. Yönetici hakkı gerekmez. Sessiz kurulum: `Kurulum.exe /S`. |
-| `dist\WebiRaporAnaliz\WebiRaporAnaliz.exe` | **Uygulama. Önerilen / AV dostu.** Kendini `%TEMP%\_MEIxxxxx` altına açmaz, bu yüzden Symantec gibi ürünlerin "Failed to load Python DLL" hatasına yol açan engeli oluşmaz. Klasörün tamamı taşınır (~75 MB). |
-| `dist\WebiRaporAnaliz-tekdosya.exe` | Tek dosya (~33 MB), taşıması kolay — ama antivirüs engelleyebilir. Yalnız `-Mode onefile/both` ile üretilir. |
-| `dist\WebiRaporAnaliz-klasor-surumu.zip` | Kurulum yapmak istemiyorsanız: klasör sürümünün tamamı tek dosyada. Hedefte açın, içindeki exe'ye çift tıklayın. |
+| `dist\BI-Inspector-Kurulum.exe` | **Başka bir makineye götürüyorsanız bunu kullanın.** Tek dosya; çalıştırınca uygulamayı `%LOCALAPPDATA%\Programs\BI-Inspector` altına kurar, masaüstü ve Başlat menüsü kısayolu ekler, `Kaldir.cmd` bırakır. Yönetici hakkı gerekmez. Sessiz kurulum: `Kurulum.exe /S`. |
+| `dist\BI-Inspector\BI-Inspector.exe` | **Uygulama. Önerilen / AV dostu.** Kendini `%TEMP%\_MEIxxxxx` altına açmaz, bu yüzden Symantec gibi ürünlerin "Failed to load Python DLL" hatasına yol açan engeli oluşmaz. Klasörün tamamı taşınır (~75 MB). |
+| `dist\BI-Inspector-tekdosya.exe` | Tek dosya (~33 MB), taşıması kolay — ama antivirüs engelleyebilir. Yalnız `-Mode onefile/both` ile üretilir. |
+| `dist\BI-Inspector-klasor-surumu.zip` | Kurulum yapmak istemiyorsanız: klasör sürümünün tamamı tek dosyada. Hedefte açın, içindeki exe'ye çift tıklayın. |
 
 > **Exe'yi klasöründen çıkarıp tek başına kopyalamayın.** Yanındaki `_internal` klasörü olmadan *"Failed to load Python DLL"* hatası verir. Sorun çıkarsa klasördeki `Tanila.ps1` sebebi söyler — bkz. [docs/CALISTIRMA.md](docs/CALISTIRMA.md).
 
@@ -365,7 +373,7 @@ LCMBIAR" → İndir**.
 Uzun bir göç için konsol daha uygundur (oturum kapanmaz, çıktı dosyaya gider):
 
 ```bat
-WebiRaporAnaliz.exe cms-goc --cms SUNUCU:6400 --kullanici Administrator ^
+BI-Inspector.exe cms-goc --cms SUNUCU:6400 --kullanici Administrator ^
     --cikti D:\goc --kok "Public Folders"
 ```
 
@@ -399,7 +407,7 @@ kesilirse aynı düğmeyle kaldığı paketten devam eder, `00_iskelet` önce gi
 ve düşerse kalanlara başlanmaz. Konsolda:
 
 ```bat
-WebiRaporAnaliz.exe cms-goc --cms KAYNAK:6400 --kullanici Administrator ^
+BI-Inspector.exe cms-goc --cms KAYNAK:6400 --kullanici Administrator ^
     --cikti D:\goc-kaydi --hedef-cms HEDEF:6400 --hedef-kullanici Administrator
 ```
 
@@ -436,7 +444,7 @@ onay sorar (kaç paket, hangi sisteme), sonra sırayla uygular. **Durdur**
 Konsolda:
 
 ```bat
-WebiRaporAnaliz.exe cms-geri --cms HEDEF:6400 --kullanici Administrator ^
+BI-Inspector.exe cms-geri --cms HEDEF:6400 --kullanici Administrator ^
     --paketler D:\goc
 ```
 
@@ -483,8 +491,9 @@ bir kurulumda yapılan ölçüme dayandığını gösterir; kurum ve sunucu adla
 
 ## Lisans
 
-Henüz bir açık kaynak lisansı seçilmedi; ayrıca belirtilmedikçe tüm hakları
-saklıdır. Kullanım ya da katkı için depo sahibine ulaşın.
+© 2026 Oguzhan Balaban. Tüm hakları saklıdır; bu depoya bir açık kaynak
+lisansı eklenmemiştir. Kullanım ya da katkı için yukarıdaki iletişim
+bilgilerinden ulaşın.
 
 SAP, BusinessObjects ve Web Intelligence, SAP SE'nin tescilli markalarıdır.
 Bu proje SAP ile bağlantılı değildir ve SAP'ye ait hiçbir kütüphaneyi

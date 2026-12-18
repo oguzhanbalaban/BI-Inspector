@@ -1,4 +1,4 @@
-"""Qt (PySide6) arayüzü — WebI Rapor Analiz'in yeni yüzü.
+"""Qt (PySide6) arayüzü — BI-Inspector'in yeni yüzü.
 
 Eski Tkinter arayüzü `webi_inspector.ui` altında duruyor ve `--klasik`
 bayrağıyla hâlâ açılabiliyor; hiçbir özellik kaybolmasın diye geçiş

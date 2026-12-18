@@ -312,7 +312,7 @@ def export_data_dictionary(index, path: str, model=None, result=None,
     b.title("Veri Sözlüğü ve Kaynak Zinciri")
 
     kaynak = (getattr(result, "source", "") or "") if result is not None else ""
-    b.p("Üreten: WebI Rapor Analiz %s · %s%s" % (
+    b.p("Üreten: BI-Inspector %s · %s%s" % (
         __version__, datetime.now().strftime("%d.%m.%Y %H:%M"),
         ("  ·  kaynak: " + kaynak) if kaynak else ""), muted=True)
 

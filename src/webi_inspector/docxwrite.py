@@ -206,8 +206,8 @@ class Belge:
                 ' xmlns:dcmitype="http://purl.org/dc/dcmitype/"'
                 ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
                 "<dc:title>%s</dc:title>"
-                "<dc:creator>WebI Rapor Analiz</dc:creator>"
-                "<cp:lastModifiedBy>WebI Rapor Analiz</cp:lastModifiedBy>"
+                "<dc:creator>BI-Inspector</dc:creator>"
+                "<cp:lastModifiedBy>BI-Inspector</cp:lastModifiedBy>"
                 '<dcterms:created xsi:type="dcterms:W3CDTF">%s</dcterms:created>'
                 '<dcterms:modified xsi:type="dcterms:W3CDTF">%s</dcterms:modified>'
                 "</cp:coreProperties>" % (esc(self._baslik), simdi, simdi))

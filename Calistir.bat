@@ -1,6 +1,6 @@
 @echo off
 REM ============================================================
-REM  WebI Rapor Analiz - kaynaktan calistirici (cift tiklayin)
+REM  BI-Inspector - kaynaktan calistirici (cift tiklayin)
 REM
 REM  Bu yol PyInstaller exe'si kullanmaz; dogrudan kurulu Python
 REM  ile calisir. Antivirus (Symantec) exe'yi engelledigi

@@ -40,7 +40,7 @@ $ozet   = New-Object System.Collections.Generic.List[string]
 
 function Ekle($satir) { $ozet.Add($satir); Write-Host $satir }
 
-Ekle "WebI Rapor Analiz - gecelik saglik isi"
+Ekle "BI-Inspector - gecelik saglik isi"
 Ekle ("Tarih  : " + (Get-Date -Format "yyyy-MM-dd HH:mm"))
 Ekle ("Kaynak : " + $Kaynak)
 Ekle ("Depo   : " + $Depo)

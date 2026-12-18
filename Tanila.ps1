@@ -12,7 +12,7 @@ $sorunlar = @()
 function Yaz($metin, $renk = "Gray") { Write-Host $metin -ForegroundColor $renk }
 function Baslik($metin) { Write-Host ""; Write-Host $metin -ForegroundColor Cyan }
 
-Yaz "WebiRaporAnaliz - baslangic tanilamasi" "White"
+Yaz "BI-Inspector - baslangic tanilamasi" "White"
 Yaz ("Klasor: " + $here)
 
 # ---------------------------------------------------------------- 1) Isletim sistemi
@@ -36,13 +36,13 @@ if ($os.OSArchitecture -notlike "*64*") {
 
 # ---------------------------------------------------------- 2) Dosya butunlugu
 Baslik "2) Uygulama dosyalari"
-$exe = Join-Path $here "WebiRaporAnaliz.exe"
+$exe = Join-Path $here "BI-Inspector.exe"
 $internal = Join-Path $here "_internal"
 $pyDll = Join-Path $internal "python313.dll"
 
-if (Test-Path $exe) { Yaz "  WebiRaporAnaliz.exe        VAR" "Green" }
+if (Test-Path $exe) { Yaz "  BI-Inspector.exe        VAR" "Green" }
 else {
-    Yaz "  WebiRaporAnaliz.exe        YOK" "Red"
+    Yaz "  BI-Inspector.exe        YOK" "Red"
     $sorunlar += "Bu betigi exe'nin bulundugu klasorde calistirin."
 }
 
@@ -58,8 +58,8 @@ if (Test-Path $internal) {
     Yaz "  _internal klasoru          YOK" "Red"
     $sorunlar += ("EN OLASI SEBEP: exe tek basina kopyalanmis. Bu surum klasor " +
                   "surumudur; exe'nin YANINDAKI '_internal' klasoru olmadan calismaz. " +
-                  "Cozum: WebiRaporAnaliz klasorunun TAMAMINI kopyalayin " +
-                  "(ya da WebiRaporAnaliz-klasor-surumu.zip dosyasini sunucuda acin).")
+                  "Cozum: BI-Inspector klasorunun TAMAMINI kopyalayin " +
+                  "(ya da BI-Inspector-klasor-surumu.zip dosyasini sunucuda acin).")
 }
 
 if (Test-Path $pyDll) {

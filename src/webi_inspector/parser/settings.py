@@ -9,13 +9,15 @@ yazılır ve sonraki çalıştırmalarda otomatik kullanılır.
     2) Ortam değişkeni (BOE_JAVA_EXE, BOE_JAVA_LIB, LCM_CLI, BOE_HOME…)
     3) Otomatik arama (bilinen kurulum yolları)
 
-Dosya: %APPDATA%/WebiRaporAnaliz/settings.json
+Dosya: %APPDATA%/<kimlik.VERI_KLASORU>/settings.json
 """
 
 from __future__ import annotations
 
 import json
 import os
+
+from ..kimlik import VERI_KLASORU
 
 # anahtar -> (etiket, açıklama, tür)  — Ayarlar ekranı bunu kullanır
 PATH_KEYS = [
@@ -45,7 +47,7 @@ _CACHE: dict | None = None
 
 def settings_path() -> str:
     base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(base, "WebiRaporAnaliz", "settings.json")
+    return os.path.join(base, VERI_KLASORU, "settings.json")
 
 
 def load() -> dict:

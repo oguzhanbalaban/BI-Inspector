@@ -3,6 +3,15 @@
 Bu depo, uygulamanın paylaşım için yayımlanan sürümlerini taşır. Geliştirme
 ayrı bir depoda sürer; burada yalnız aşama sürümleri görünür.
 
+## v2.6.0 — 2026-12-18
+
+- Uygulamanın adı artık **BI-Inspector** (eski adı: WebI Rapor Analiz).
+  Dosya adları: `BI-Inspector-Kurulum.exe`, `BI-Inspector-klasor-surumu.zip`.
+- Ayarlarınız kaybolmaz: ayar klasörü eski adda kalır
+  (`%APPDATA%\WebiRaporAnaliz`).
+- Kurulum, eski adla kurulmuş sürümü ve kısayollarını kendiliğinden kaldırır.
+- **Yardım → Hakkında** penceresi ve exe dosya özelliklerinde sürüm bilgisi.
+
 ## v2.5.4 — 2026-12-18 (ilk açık sürüm)
 
 **Rapor çözümleme**

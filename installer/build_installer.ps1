@@ -1,4 +1,4 @@
-# Tek dosyalik kurulum paketi uretir: dist\WebiRaporAnaliz-Kurulum.exe
+# Tek dosyalik kurulum paketi uretir: dist\BI-Inspector-Kurulum.exe
 #
 # Uygulamanin klasor surumu ZIP olarak setup_main.py'nin icine gomulur
 # (PyInstaller --add-data). Kurulum exe'si calisinca bu ZIP'i gercek bir
@@ -14,8 +14,8 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent $here
 Set-Location $root
 
-$zip = "dist\WebiRaporAnaliz-klasor-surumu.zip"
-$out = "dist\WebiRaporAnaliz-Kurulum.exe"
+$zip = "dist\BI-Inspector-klasor-surumu.zip"
+$out = "dist\BI-Inspector-Kurulum.exe"
 if (-not (Test-Path $zip)) {
     Write-Host "Once klasor surumu + ZIP uretilmeli (.\build.ps1)." -ForegroundColor Red
     exit 1
@@ -35,11 +35,16 @@ New-Item -ItemType Directory -Force $payDir | Out-Null
 $payload = Join-Path $payDir "payload.zip"
 Copy-Item $zip $payload -Force
 
-Get-Process WebiRaporAnaliz-Kurulum -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process BI-Inspector-Kurulum -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-Item $out -Force -ErrorAction SilentlyContinue
 
+& python installer\surum_bilgisi.py "build\surum-bilgisi-kurulum.txt" "BI-Inspector" "BI-Inspector-Kurulum.exe"
+if ($LASTEXITCODE -ne 0) { Write-Host "Surum bilgisi uretilemedi." -ForegroundColor Red; exit 1 }
+$surumDosyasi = (Resolve-Path "build\surum-bilgisi-kurulum.txt").Path
+
 & python -m PyInstaller --noconfirm --clean --windowed --onefile `
-    --name "WebiRaporAnaliz-Kurulum" `
+    --name "BI-Inspector-Kurulum" `
+    --version-file "$surumDosyasi" `
     --add-data "$payload;." `
     --distpath dist --workpath build\installer --specpath build\installer `
     "installer\setup_main.py"

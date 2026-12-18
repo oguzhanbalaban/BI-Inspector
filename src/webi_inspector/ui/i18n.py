@@ -49,7 +49,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "cms.joblog": {"tr": "İş kaydı", "en": "Job log"},
 
     # ------------------------------------------------------------------ genel
-    "app.title": {"tr": "WebI Rapor Analiz", "en": "WebI Report Analyzer"},
+    "app.title": {"tr": "BI-Inspector", "en": "BI-Inspector"},
     "app.subtitle": {
         "tr": "SAP BusinessObjects Web Intelligence raporlarındaki universe, "
               "dimension ve measure envanteri.",
@@ -119,6 +119,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "menu.settings.unimap": {"tr": "Universe Eşleme Dosyası…",
                              "en": "Universe Mapping File…"},
     "menu.settings.env": {"tr": "Ortam Bilgisi…", "en": "Environment Info…"},
+    "menu.help": {"tr": "Yardım", "en": "Help"},
+    "menu.help.about": {"tr": "Hakkında", "en": "About"},
 
     # ------------------------------------------------------------- ana sayfa
     "home.import.title": {"tr": "Dosya / Klasör Aç", "en": "Open File / Folder"},
