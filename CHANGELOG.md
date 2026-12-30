@@ -3,6 +3,26 @@
 Bu depo, uygulamanın paylaşım için yayımlanan sürümlerini taşır. Geliştirme
 ayrı bir depoda sürer; burada yalnız aşama sürümleri görünür.
 
+## v2.8.1 — 2026-12-30
+
+**Yeni: Purge sekmesi**
+
+- Seçilen ya da bütün Web Intelligence ana raporlarının sakladığı veriyi
+  toplu boşaltır. Önce listeler; «Dene» her şeyi yapar ama kaydetmez; gerçek
+  işlem ayrıca onaylatılır. Zamanlanmış kopyalara dokunmaz.
+- Yenilenemeyen sorgusu olan, başka rapora veri kaynağı olan, yedeği
+  alınamayan ya da listelendikten sonra değişmiş raporları atlar.
+- BI 2025 laboratuvarında rapor kopyaları üzerinde denendi. **BI 4.3'te
+  denenmedi:** önce «Dene»yi, sonra tek bir rapor kopyasını kullanın.
+- Kaydetmek raporun değişme tarihini yeniler: «yalnız değişenleri taşı» bu
+  raporları da taşır. Göç sürüyorsa önce onu bitirin.
+
+**Düzeltildi**
+
+- Dosya menüsünden Excel'e ve CSV'ye aktarma çalışmıyordu.
+- CMS'ten `.wid` indirme boş dosya üretiyordu.
+- «Durdur», yardımcı program sessiz beklerken etkisizdi.
+
 ## v2.7.0 — 2026-12-18
 
 **Tam göçten sonra: yalnız değişenleri taşı**

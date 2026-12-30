@@ -146,6 +146,9 @@ kurulu olmayan makinelerde çalışır.
 - **Universe Özeti:** Hangi universe'in hangi raporlarda, kaç nesneyle kullanıldığı.
 - **Şema Diyagramı / Data Foundation:** Tablolar, join'ler, birincil anahtarlar; IDT'deki konumlarıyla.
 - **Etki Analizi:** Lineage, sağlık denetimi, karşılaştırma ve genel arama (aşağıya bakın).
+- **Purge:** Seçilen ya da bütün WebI ana raporlarının sakladığı veriyi toplu
+  boşaltır; zamanlanmış kopyalara dokunmaz. Önce «Dene» ile kaydetmeden
+  çalıştırın. BI 2025 laboratuvarında denendi, BI 4.3'te denenmedi.
 - **Notlar:** Şifreli LCMBIAR gibi durumlarda açıklamalar.
 
 ---
@@ -279,7 +282,7 @@ BI-Inspector/
 │     ├─ i18n.py              #   TR/EN çeviriler
 │     ├─ settings_dialog.py   #   Ayarlar penceresi
 │     ├─ lcmbiar_editor.py    #   arşiv içeriği görüntüleyici
-│     └─ export.py            #   Excel/CSV
+│     └─ export.py            #   Excel/CSV (kod: ../export.py)
 ├─ tools/
 │  ├─ cms-downloader/         # Java: CMS klasör listesi + indirme
 │  ├─ universe-reader/        # Java: universe tablo/kolon (SL SDK)

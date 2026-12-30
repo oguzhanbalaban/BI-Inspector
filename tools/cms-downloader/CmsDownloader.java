@@ -24,6 +24,7 @@
  *     mode=download            (list -> klasörleri sayıp listeler;
  *                              tree -> göç için TAM klasör ağacı + nesne sayımı)
  *     folders=A/B|A/C          (yalnız bu CMS klasörleri; boşsa tümü)
+ *     ids=123|456              (yalniz bu SI_ID'ler; bossa tumu)
  *     batch=25                 (kaç indirmede bir duraklasın)
  *     pausems=2000             (duraklama süresi ms)
  *     threads=1                (eşzamanlı oturum sayısı; 1 = seri, en çok 8)
@@ -151,6 +152,17 @@ public class CmsDownloader {
                 List<Doc> kept = new ArrayList<>();
                 for (Doc d : docs) if (matchesFolder(d.folderPath, folderFilter)) kept.add(d);
                 out.println("INFO Klasor filtresi: " + docs.size() + " -> " + kept.size() + " rapor.");
+                docs = kept;
+            }
+            // Yalnız bu SI_ID'ler (purge öncesi yedek). Klasör filtresiyle aynı
+            // yerde durur: listede olmayan kimlik sessizce indirilmiş sayılmaz.
+            List<String> idFilter = splitPipe(cfg.getOrDefault("ids", ""));
+            if (!idFilter.isEmpty()) {
+                Set<String> wanted = new HashSet<>(idFilter);
+                List<Doc> kept = new ArrayList<>();
+                for (Doc d : docs) if (wanted.contains(String.valueOf(d.id))) kept.add(d);
+                out.println("INFO Kimlik filtresi: " + idFilter.size() + " istendi, "
+                            + kept.size() + " bulundu.");
                 docs = kept;
             }
             out.println("TOTAL " + docs.size());
@@ -341,21 +353,21 @@ public class CmsDownloader {
         }
 
         Files.createDirectories(target.getParent());
-        // Birincil: akışa indir (dosyayı biz yazarız — en güvenilir)
+        // download() dosyayı YAZMAZ, yalnız hazırlar; yazan commit()'tir.
+        // Ölçüldü (laboratuvar, BI 2025, 29.12.2026): download() true döndü,
+        // dosya 0 bayttı; commit() sonrası 214.499 bayt = getSize().
+        // commit() çağrılmadığı için bu indirici hep boş dosya üretiyordu.
+        long beklenen = rf.getSize();
         try (OutputStream os = new FileOutputStream(target.toFile())) {
-            if (rf.download(os)) {
-                os.flush();
-                if (Files.size(target) > 0) return true;
-            }
-        } catch (Exception e) {
-            out.println("DEBUG " + oneLine(d.name) + " akis indirme hatasi: "
-                        + oneLine(e.toString()));
+            rf.download(os);
+            rf.commit();
         }
-        // Yedek: dosya yoluna indir
-        boolean ok = rf.download(target.toString());
-        if (ok && Files.exists(target) && Files.size(target) > 0) return true;
-        out.println("DEBUG " + oneLine(d.name) + " download() sonuc=" + ok
-                    + " boyut=" + (Files.exists(target) ? Files.size(target) : -1));
+        long gelen = Files.size(target);
+        if (gelen > 0 && (beklenen <= 0 || gelen == beklenen)) return true;
+        // Yarım dosya yedek sanılmasın.
+        Files.deleteIfExists(target);
+        out.println("DEBUG " + oneLine(d.name) + " eksik indi: " + gelen + " / "
+                    + beklenen + " bayt");
         return false;
     }
 

@@ -13,6 +13,8 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
+import threading
 import sys
 import tempfile
 import zipfile
@@ -440,6 +442,24 @@ def environment_status() -> tuple[bool, str]:
 
 
 # ---------------------------------------------------------------- ortak
+def _iptal_gozcusu(proc, cancel: Optional[Callable[[], bool]]) -> None:
+    """İptal istenince süreci kapatır — süreç tek satır yazmasa bile.
+
+    İptal yalnız çıktı satırı gelince okunuyordu; bağlanamayan yardımcı
+    sessiz beklediği için "Durdur" etkisiz kalıyordu (ölçüldü, 29.12.2026).
+    """
+    if cancel is None:
+        return
+
+    def izle():
+        while proc.poll() is None:
+            if cancel():
+                proc.kill()
+                return
+            time.sleep(0.3)
+    threading.Thread(target=izle, daemon=True).start()
+
+
 def _run_cmd(cmd: list[str], cfg: str, on_line: Callable[[str], None],
              cancel: Optional[Callable[[], bool]] = None,
              path_prepend: Optional[str] = None) -> Optional[str]:
@@ -465,6 +485,7 @@ def _run_cmd(cmd: list[str], cfg: str, on_line: Callable[[str], None],
     except Exception as exc:  # noqa: BLE001
         return f"Java başlatılamadı: {exc}"
     try:
+        _iptal_gozcusu(proc, cancel)
         proc.stdin.write(cfg)
         proc.stdin.close()
         for line in proc.stdout:
@@ -475,6 +496,8 @@ def _run_cmd(cmd: list[str], cfg: str, on_line: Callable[[str], None],
                 proc.kill()
                 return "Kullanıcı tarafından iptal edildi."
             on_line(line)
+        if cancel and cancel():
+            return "Kullanıcı tarafından iptal edildi."
         proc.wait(timeout=1800)
     except Exception as exc:  # noqa: BLE001
         return f"İşlem sırasında hata: {exc}"
@@ -506,6 +529,7 @@ def _run(cfg_lines: dict, on_line: Callable[[str], None],
         return f"Java başlatılamadı: {exc}"
 
     try:
+        _iptal_gozcusu(proc, cancel)
         proc.stdin.write(cfg)
         proc.stdin.close()
         for line in proc.stdout:
@@ -516,6 +540,8 @@ def _run(cfg_lines: dict, on_line: Callable[[str], None],
                 proc.kill()
                 return "Kullanıcı tarafından iptal edildi."
             on_line(line)
+        if cancel and cancel():
+            return "Kullanıcı tarafından iptal edildi."
         proc.wait(timeout=120)
     except Exception as exc:  # noqa: BLE001
         return f"İşlem sırasında hata: {exc}"
@@ -593,6 +619,7 @@ def download(cms: str, user: str, password: str, auth: str, outdir: str,
              folders: Optional[list[str]] = None,
              batch: int = 25, pause_ms: int = 2000, incremental: bool = True,
              threads: int = 1,
+             ids: Optional[list[str]] = None,
              progress: Optional[Callable[[int, int, str], None]] = None,
              log: Optional[Callable[[str], None]] = None,
              cancel: Optional[Callable[[], bool]] = None) -> DownloadResult:
@@ -654,6 +681,9 @@ def download(cms: str, user: str, password: str, auth: str, outdir: str,
         # seçip indirmek hiç çalışmıyordu (kod denetimi Y3, 18.12.2026).
         cfg["folders"] = "|".join(
             f if isinstance(f, str) else f.path for f in folders)
+    if ids is not None:
+        # Boş liste "tümü" demek OLMASIN: Java boş süzgeci "tümü" sayar.
+        cfg["ids"] = "|".join(str(i) for i in ids) or "-"
 
     err = _run(cfg, on_line, cancel)
     if err and not res.ok:

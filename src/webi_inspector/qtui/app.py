@@ -32,6 +32,7 @@ from .pages.datafoundation import DataFoundationPage
 from .pages.home import HomePage
 from .pages.impact import ImpactPage
 from .pages.notes import NotesPage
+from .pages.purge import PurgePage
 from .pages.restore import RestorePage
 from .pages.schema import SchemaPage
 from .pages.universes import UniversesPage
@@ -86,6 +87,7 @@ class MainWindow(Shell):
             ("connection", "nav.connection", "plug"),
             ("cms", "nav.cms", "download"),
             ("restore", "nav.restore", "upload"),
+            ("purge", "nav.purge", "trash"),
         )),
     )
 
@@ -159,12 +161,15 @@ class MainWindow(Shell):
         self.p_conn.changed.connect(self._push_connection)
         self.p_restore = self.add_page("restore", RestorePage(
             on_status=self.set_status))
+        self.p_purge = self.add_page("purge", PurgePage(
+            on_status=self.set_status))
 
     def _push_connection(self):
         """Bağlantı sayfasında kaydedilen bilgileri CMS sihirbazına taşır."""
         values = getattr(self.p_conn, "values", lambda: {})()
         if values:
             self.p_cms.apply_connection(values)
+            self.p_purge.apply_connection(values)
 
     # ================================================================= menüler
     def _build_menus(self):
@@ -188,6 +193,7 @@ class MainWindow(Shell):
         m.addSeparator()
         self._act(m, t("menu.file.cms"), lambda: self.show_page("cms"))
         self._act(m, t("page.restore"), lambda: self.show_page("restore"))
+        self._act(m, t("purge.title"), lambda: self.show_page("purge"))
         m.addSeparator()
         self._act(m, t("menu.file.save"), self.project_save, "Ctrl+S")
         self._act(m, t("menu.file.save_as"), self.project_save_as,
@@ -1020,11 +1026,14 @@ class MainWindow(Shell):
             busy.append(t("status.analyzing"))
         if getattr(self.p_cms, "running", False):
             busy.append(t("cms.joblog"))
+        if self.p_purge.busy():
+            busy.append(t("purge.title"))
         if busy and not dlg.ask(self, t("dlg.busy_confirm") + "\n\n"
                                 + "\n".join(busy), danger=True):
             event.ignore()
             return
         self._stop_thread()
+        self.p_purge.shutdown()
         event.accept()
 
 
